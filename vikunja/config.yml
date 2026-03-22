@@ -1,0 +1,17 @@
+service:
+  enableregistration: false
+
+auth:
+  local:
+    enabled: false
+  openid:
+    enabled: true
+    redirecturl: http://vikunja.dev.local/auth/openid/
+    providers:
+      keycloak:
+        name: "SSO 로그인"
+        authurl: http://keycloak.dev.local/realms/devteam
+        logouturl: http://keycloak.dev.local/realms/devteam/protocol/openid-connect/logout
+        clientid: vikunja
+        clientsecret: vikunja-oidc-secret-local
+        scope: openid profile email
