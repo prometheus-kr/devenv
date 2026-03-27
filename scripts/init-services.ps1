@@ -1,0 +1,165 @@
+# ═══════════════════════════════════════════════════════
+#  서비스별 OIDC 초기설정 자동화
+#  start.ps1에서 호출. 모든 함수는 멱등성 보장.
+# ═══════════════════════════════════════════════════════
+
+param(
+    [string]$AdminPassword,
+    [string]$GiteaClientSecret,
+    [string]$NextcloudClientSecret
+)
+
+$ErrorActionPreference = "Stop"
+$ComposeProject = "devenv"
+
+function Write-Step { param([string]$msg) Write-Host "  → $msg" -ForegroundColor Cyan }
+function Write-OK { param([string]$msg) Write-Host "  ✓ $msg" -ForegroundColor Green }
+function Write-Skip { param([string]$msg) Write-Host "  - $msg (이미 설정됨)" -ForegroundColor DarkGray }
+
+# ─── 공통: 서비스 준비 대기 ───
+function Wait-ServiceReady {
+    param([string]$Name, [string]$Url, [int]$MaxRetries = 60, [int]$IntervalSec = 5)
+    Write-Step "$Name 준비 대기 중..."
+    for ($i = 1; $i -le $MaxRetries; $i++) {
+        try {
+            $resp = Invoke-WebRequest -Uri $Url -UseBasicParsing -TimeoutSec 5 -ErrorAction Stop
+            if ($resp.StatusCode -eq 200) {
+                Write-OK "$Name 준비 완료"
+                return
+            }
+        }
+        catch { }
+        Start-Sleep -Seconds $IntervalSec
+    }
+    throw "$Name 가 ${MaxRetries}회 시도 후에도 응답하지 않습니다: $Url"
+}
+
+# ═══════════════════════════════════════════════════════
+#  Keycloak — realm import 확인만
+# ═══════════════════════════════════════════════════════
+function Initialize-Keycloak {
+    Write-Host "`n[Keycloak] 초기화 확인" -ForegroundColor Yellow
+    Wait-ServiceReady "Keycloak" "http://sso.dev.local/realms/devteam/.well-known/openid-configuration"
+    Write-OK "devteam realm 활성 확인 완료"
+}
+
+# ═══════════════════════════════════════════════════════
+#  Gitea — 관리자 생성 + OAuth2 소스 등록
+# ═══════════════════════════════════════════════════════
+function Initialize-Gitea {
+    Write-Host "`n[Gitea] 초기화" -ForegroundColor Yellow
+    Wait-ServiceReady "Gitea" "http://git.dev.local/api/v1/version"
+
+    # 관리자 계정 확인/생성
+    Write-Step "관리자 계정 확인..."
+    $userCheck = docker compose exec -T gitea gitea admin user list --admin 2>&1
+    if ($userCheck -match "admin") {
+        Write-Skip "관리자 계정 존재"
+    }
+    else {
+        Write-Step "관리자 계정 생성..."
+        docker compose exec -T gitea gitea admin user create `
+            --admin --username admin --password $AdminPassword `
+            --email "admin@dev.local" --must-change-password=false
+        if ($LASTEXITCODE -ne 0) { throw "Gitea 관리자 계정 생성 실패" }
+        Write-OK "관리자 계정 생성 완료"
+    }
+
+    # OAuth2 인증 소스 확인/등록
+    Write-Step "OAuth2 인증 소스 확인..."
+    $authList = docker compose exec -T gitea gitea admin auth list 2>&1
+    if ($authList -match "Keycloak SSO") {
+        Write-Skip "OAuth2 인증 소스 등록됨"
+    }
+    else {
+        Write-Step "OAuth2 인증 소스 등록..."
+        docker compose exec -T gitea gitea admin auth add-oauth `
+            --name "Keycloak SSO" `
+            --provider openidConnect `
+            --key gitea `
+            --secret $GiteaClientSecret `
+            --auto-discover-url "http://sso.dev.local/realms/devteam/.well-known/openid-configuration" `
+            --skip-local-2fa=true
+        if ($LASTEXITCODE -ne 0) { throw "Gitea OAuth2 소스 등록 실패" }
+        Write-OK "OAuth2 인증 소스 등록 완료"
+    }
+}
+
+# ═══════════════════════════════════════════════════════
+#  Nextcloud — OIDC 앱 설치 + 프로바이더 등록
+# ═══════════════════════════════════════════════════════
+function Initialize-Nextcloud {
+    Write-Host "`n[Nextcloud] 초기화" -ForegroundColor Yellow
+    Wait-ServiceReady "Nextcloud" "http://file.dev.local/status.php"
+
+    # trusted_proxies 설정
+    Write-Step "프록시 설정..."
+    docker compose exec -T -u www-data nextcloud php occ config:system:set trusted_proxies 0 --value="172.16.0.0/12"
+    docker compose exec -T -u www-data nextcloud php occ config:system:set overwrite.cli.url --value="http://file.dev.local"
+    docker compose exec -T -u www-data nextcloud php occ config:system:set overwriteprotocol --value="http"
+    Write-OK "프록시 설정 완료"
+
+    # user_oidc 앱 설치
+    Write-Step "OIDC 앱 확인..."
+    $appList = docker compose exec -T -u www-data nextcloud php occ app:list 2>&1
+    if ($appList -match "user_oidc") {
+        Write-Skip "user_oidc 앱 설치됨"
+    }
+    else {
+        Write-Step "user_oidc 앱 설치 중..."
+        docker compose exec -T -u www-data nextcloud php occ app:install user_oidc
+        Write-OK "user_oidc 앱 설치 완료"
+    }
+    docker compose exec -T -u www-data nextcloud php occ app:enable user_oidc 2>$null
+
+    # OIDC 프로바이더 등록
+    Write-Step "OIDC 프로바이더 확인..."
+    $providerList = docker compose exec -T -u www-data nextcloud php occ user_oidc:provider 2>&1
+    if ($providerList -match "keycloak") {
+        Write-Skip "OIDC 프로바이더 등록됨"
+    }
+    else {
+        Write-Step "OIDC 프로바이더 등록..."
+        docker compose exec -T -u www-data nextcloud php occ user_oidc:provider keycloak `
+            --clientid="nextcloud" `
+            --clientsecret="$NextcloudClientSecret" `
+            --discoveryuri="http://sso.dev.local/realms/devteam/.well-known/openid-configuration" `
+            --scope="openid email profile" `
+            --unique-uid=0 `
+            --mapping-uid="preferred_username"
+        if ($LASTEXITCODE -ne 0) { throw "Nextcloud OIDC 프로바이더 등록 실패" }
+        Write-OK "OIDC 프로바이더 등록 완료"
+    }
+}
+
+# ═══════════════════════════════════════════════════════
+#  BookStack — 환경변수로 자동 설정, 응답 확인만
+# ═══════════════════════════════════════════════════════
+function Initialize-BookStack {
+    Write-Host "`n[BookStack] 초기화 확인" -ForegroundColor Yellow
+    Wait-ServiceReady "BookStack" "http://docs.dev.local/status"
+    Write-OK "BookStack 응답 확인 (OIDC는 환경변수로 자동 설정)"
+}
+
+# ═══════════════════════════════════════════════════════
+#  메인 실행
+# ═══════════════════════════════════════════════════════
+function Invoke-AllInitialization {
+    Write-Host "`n════════════════════════════════════════" -ForegroundColor White
+    Write-Host "  서비스 초기화 시작" -ForegroundColor White
+    Write-Host "════════════════════════════════════════`n" -ForegroundColor White
+
+    Initialize-Keycloak
+    Initialize-Gitea
+    Initialize-Nextcloud
+    Initialize-BookStack
+
+    Write-Host "`n════════════════════════════════════════" -ForegroundColor Green
+    Write-Host "  서비스 초기화 완료" -ForegroundColor Green
+    Write-Host "════════════════════════════════════════`n" -ForegroundColor Green
+}
+
+# 직접 실행 시
+if ($MyInvocation.InvocationName -ne '.') {
+    Invoke-AllInitialization
+}

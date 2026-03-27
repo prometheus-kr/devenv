@@ -129,7 +129,7 @@ devenv/
 │   ├── index.html              # 포탈 페이지 (static HTML + Keycloak JS)
 │   └── silent-check-sso.html   # Keycloak JS adapter silent SSO 체크용 iframe 페이지
 └── scripts/
-    ├── init-db.sql             # PostgreSQL 다중 DB/사용자 초기 생성
+    ├── init-db.sh              # PostgreSQL 다중 DB/사용자 초기 생성 (.sh로 환경변수 접근)
     └── init-services.ps1       # 서비스별 OIDC 초기설정 자동화
 ```
 
@@ -151,7 +151,7 @@ devenv/
 
 ### 주요 서비스 환경변수 (구동 필수)
 
-**PostgreSQL**: `scripts/init-db.sql`을 `/docker-entrypoint-initdb.d/`에 마운트.
+**PostgreSQL**: `scripts/init-db.sh`를 `/docker-entrypoint-initdb.d/`에 마운트.
 최초 실행 시 `keycloak`, `gitea`, `nextcloud` 3개 DB + 사용자 자동 생성.
 
 **MariaDB**: BookStack 전용. `MYSQL_DATABASE=bookstack`, `MYSQL_USER`, `MYSQL_PASSWORD` 환경변수.
@@ -532,7 +532,7 @@ start.ps1이 서버 LAN IP를 감지한 후 아래 내용의 스크립트를 자
 | 3 | Keycloak realm JSON (SSO 클라이언트 사전등록) | - | keycloak/realm-devteam.json |
 | 4 | Nginx 리버스 프록시 설정 | - | nginx/default.conf |
 | 5 | 포탈 페이지 | - | portal/index.html, portal/silent-check-sso.html |
-| 6 | PostgreSQL 다중 DB 초기화 SQL | - | scripts/init-db.sql |
+| 6 | PostgreSQL 다중 DB 초기화 스크립트 | - | scripts/init-db.sh |
 | 7 | 서비스 초기설정 스크립트 | 2, 3 | scripts/init-services.ps1 |
 | 8 | 시작 스크립트 | 2, 4, 7 | start.ps1 |
 | 9 | 중지 스크립트 | 2 | stop.ps1 |

@@ -1,0 +1,116 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>DevTeam Portal</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; background: #f0f2f5; color: #333; min-height: 100vh; }
+
+  /* Header */
+  header { background: #1a73e8; color: #fff; padding: 16px 24px; display: flex; justify-content: space-between; align-items: center; box-shadow: 0 2px 4px rgba(0,0,0,0.1); }
+  header h1 { font-size: 1.4rem; font-weight: 600; }
+  .user-area { display: flex; align-items: center; gap: 12px; }
+  .user-info { font-size: 0.9rem; opacity: 0.9; }
+  .btn { padding: 8px 16px; border: none; border-radius: 4px; cursor: pointer; font-size: 0.85rem; font-weight: 500; text-decoration: none; display: inline-block; }
+  .btn-login { background: #fff; color: #1a73e8; }
+  .btn-login:hover { background: #e8f0fe; }
+  .btn-logout { background: rgba(255,255,255,0.2); color: #fff; }
+  .btn-logout:hover { background: rgba(255,255,255,0.3); }
+
+  /* Cards */
+  main { max-width: 800px; margin: 40px auto; padding: 0 20px; }
+  .cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 20px; }
+  .card { background: #fff; border-radius: 12px; padding: 28px 20px; text-align: center; text-decoration: none; color: #333; box-shadow: 0 1px 3px rgba(0,0,0,0.08); transition: transform 0.2s, box-shadow 0.2s; }
+  .card:hover { transform: translateY(-4px); box-shadow: 0 4px 12px rgba(0,0,0,0.15); }
+  .card-icon { font-size: 2.5rem; margin-bottom: 12px; }
+  .card-title { font-size: 1.05rem; font-weight: 600; margin-bottom: 4px; }
+  .card-desc { font-size: 0.8rem; color: #888; }
+  .card-auth { display: none; }
+
+  /* Footer */
+  footer { text-align: center; padding: 20px; color: #aaa; font-size: 0.75rem; }
+</style>
+</head>
+<body>
+
+<header>
+  <h1>DevTeam Portal</h1>
+  <div class="user-area">
+    <span class="user-info" id="userInfo" style="display:none"></span>
+    <button class="btn btn-login" id="btnLogin" style="display:none" onclick="keycloak.login()">SSO 로그인</button>
+    <a class="btn btn-logout" id="btnAccount" style="display:none" href="http://sso.dev.local/realms/devteam/account" target="_blank">계정 관리</a>
+    <button class="btn btn-logout" id="btnLogout" style="display:none" onclick="keycloak.logout({redirectUri: window.location.origin})">로그아웃</button>
+  </div>
+</header>
+
+<main>
+  <div class="cards">
+    <a class="card" href="http://git.dev.local" target="_blank">
+      <div class="card-icon">📦</div>
+      <div class="card-title">소스 저장소</div>
+      <div class="card-desc">Gitea &mdash; Git 호스팅</div>
+    </a>
+    <a class="card" href="http://file.dev.local" target="_blank">
+      <div class="card-icon">📁</div>
+      <div class="card-title">파일 저장소</div>
+      <div class="card-desc">Nextcloud &mdash; 파일 공유</div>
+    </a>
+    <a class="card" href="http://docs.dev.local" target="_blank">
+      <div class="card-icon">📄</div>
+      <div class="card-title">문서 저장소</div>
+      <div class="card-desc">BookStack &mdash; 위키/문서</div>
+    </a>
+    <a class="card card-auth" href="http://sso.dev.local" target="_blank">
+      <div class="card-icon">🔑</div>
+      <div class="card-title">SSO 관리 콘솔</div>
+      <div class="card-desc">Keycloak &mdash; 사용자 관리</div>
+    </a>
+    <a class="card card-auth" href="http://sso.dev.local/realms/devteam/account" target="_blank">
+      <div class="card-icon">👤</div>
+      <div class="card-title">계정 관리</div>
+      <div class="card-desc">비밀번호 변경 · 프로필</div>
+    </a>
+  </div>
+</main>
+
+<footer>DevTeam Collaboration Environment</footer>
+
+<script src="http://sso.dev.local/js/keycloak.js"></script>
+<script>
+  var keycloak = new Keycloak({
+    url: 'http://sso.dev.local',
+    realm: 'devteam',
+    clientId: 'portal'
+  });
+
+  keycloak.init({
+    onLoad: 'check-sso',
+    silentCheckSsoRedirectUri: window.location.origin + '/silent-check-sso.html'
+  }).then(function(authenticated) {
+    var btnLogin = document.getElementById('btnLogin');
+    var btnLogout = document.getElementById('btnLogout');
+    var btnAccount = document.getElementById('btnAccount');
+    var userInfo = document.getElementById('userInfo');
+    var authCards = document.querySelectorAll('.card-auth');
+
+    if (authenticated) {
+      var token = keycloak.tokenParsed;
+      var name = token.name || token.preferred_username || '';
+      userInfo.textContent = name;
+      userInfo.style.display = 'inline';
+      btnLogout.style.display = 'inline-block';
+      btnAccount.style.display = 'inline-block';
+      authCards.forEach(function(c) { c.style.display = 'block'; });
+    } else {
+      btnLogin.style.display = 'inline-block';
+    }
+  }).catch(function(err) {
+    console.error('Keycloak init failed', err);
+    document.getElementById('btnLogin').style.display = 'inline-block';
+  });
+</script>
+
+</body>
+</html>

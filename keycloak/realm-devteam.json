@@ -1,0 +1,99 @@
+{
+  "realm": "devteam",
+  "enabled": true,
+  "registrationAllowed": true,
+  "verifyEmail": true,
+  "loginWithEmailAllowed": true,
+  "duplicateEmailsAllowed": false,
+  "resetPasswordAllowed": true,
+  "editUsernameAllowed": false,
+  "sslRequired": "none",
+  "smtpServer": {},
+  "roles": {
+    "realm": [
+      {
+        "name": "user",
+        "description": "Default user role"
+      }
+    ]
+  },
+  "defaultRoles": ["user"],
+  "clients": [
+    {
+      "clientId": "portal",
+      "name": "DevTeam Portal",
+      "rootUrl": "http://portal.dev.local",
+      "baseUrl": "/",
+      "enabled": true,
+      "publicClient": true,
+      "directAccessGrantsEnabled": false,
+      "standardFlowEnabled": true,
+      "redirectUris": ["http://portal.dev.local/*"],
+      "webOrigins": ["http://portal.dev.local"],
+      "protocol": "openid-connect"
+    },
+    {
+      "clientId": "gitea",
+      "name": "Gitea",
+      "rootUrl": "http://git.dev.local",
+      "baseUrl": "/",
+      "enabled": true,
+      "publicClient": false,
+      "directAccessGrantsEnabled": false,
+      "standardFlowEnabled": true,
+      "secret": "gitea-oidc-secret-k7x9m2",
+      "redirectUris": ["http://git.dev.local/user/oauth2/keycloak/callback"],
+      "webOrigins": ["http://git.dev.local"],
+      "protocol": "openid-connect"
+    },
+    {
+      "clientId": "nextcloud",
+      "name": "Nextcloud",
+      "rootUrl": "http://file.dev.local",
+      "baseUrl": "/",
+      "enabled": true,
+      "publicClient": false,
+      "directAccessGrantsEnabled": false,
+      "standardFlowEnabled": true,
+      "secret": "nextcloud-oidc-secret-p4w8n1",
+      "redirectUris": ["http://file.dev.local/apps/user_oidc/code"],
+      "webOrigins": ["http://file.dev.local"],
+      "protocol": "openid-connect"
+    },
+    {
+      "clientId": "bookstack",
+      "name": "BookStack",
+      "rootUrl": "http://docs.dev.local",
+      "baseUrl": "/",
+      "enabled": true,
+      "publicClient": false,
+      "directAccessGrantsEnabled": false,
+      "standardFlowEnabled": true,
+      "secret": "bookstack-oidc-secret-r6y3v5",
+      "redirectUris": ["http://docs.dev.local/oidc/callback"],
+      "webOrigins": ["http://docs.dev.local"],
+      "protocol": "openid-connect"
+    }
+  ],
+  "users": [
+    {
+      "username": "devadmin",
+      "enabled": true,
+      "emailVerified": true,
+      "firstName": "Dev",
+      "lastName": "Admin",
+      "email": "devadmin@dev.local",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "devenv2026!",
+          "temporary": false
+        }
+      ],
+      "realmRoles": ["user"],
+      "clientRoles": {
+        "realm-management": ["realm-admin"]
+      }
+    }
+  ]
+}
