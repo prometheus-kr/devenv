@@ -46,7 +46,8 @@
 ## 3. 아키텍처
 
 ```
-[브라우저] ──▶ [Nginx :80] ──┬── sso.dev.local      ──▶ Keycloak :8080 (SSO)
+[브라우저] ──▶ [Nginx :80] ──┬── portal.dev.local    ──▶ 포탈 (static HTML)
+                              ├── sso.dev.local      ──▶ Keycloak :8080 (SSO)
                               ├── git.dev.local      ──▶ Gitea :3000   (소스저장소)
                               ├── file.dev.local     ──▶ Nextcloud :80 (파일저장소)
                               └── docs.dev.local     ──▶ BookStack :6875 (문서저장소)
@@ -57,6 +58,7 @@
     ┌──────────────────────────────────────┐
     │  Keycloak SSO (OIDC)                 │
     │                                      │
+    │  Portal    ◀── OIDC ──▶ Keycloak    │
     │  Gitea     ◀── OIDC ──▶ Keycloak    │
     │  Nextcloud ◀── OIDC ──▶ Keycloak    │
     │  BookStack ◀── OIDC ──▶ Keycloak    │
@@ -74,6 +76,7 @@ nginx:
     devnet:
       aliases:
         - sso.dev.local
+        - portal.dev.local
         - git.dev.local
         - file.dev.local
         - docs.dev.local
@@ -86,6 +89,7 @@ nginx:
 
 | 서비스 | URL | 포트 | 설명 |
 |--------|-----|------|------|
+| **포탈** | **http://portal.dev.local** | 80 (Nginx) | **서비스 대시보드 + SSO 로그인/로그아웃** |
 | Keycloak | http://sso.dev.local | 80 (Nginx) | SSO 관리 콘솔 |
 | Gitea | http://git.dev.local | 80 (Nginx) | Git 웹 UI |
 | Gitea SSH | ssh://git@{서버IP}:2222 | 2222 (직접) | Git SSH |
@@ -95,8 +99,8 @@ nginx:
 ### 네트워크 접근
 
 - **Nginx**는 `0.0.0.0:80`에 바인드 → 모든 네트워크 인터페이스에서 접근 가능
-- **서버 PC** (Docker 실행 PC): hosts에 `127.0.0.1 sso.dev.local git.dev.local ...` 등록
-- **클라이언트 PC** (타 개발자): hosts에 `{서버 LAN IP} sso.dev.local git.dev.local ...` 등록
+- **서버 PC** (Docker 실행 PC): hosts에 `127.0.0.1 portal.dev.local sso.dev.local git.dev.local ...` 등록
+- **클라이언트 PC** (타 개발자): hosts에 `{서버 LAN IP} portal.dev.local sso.dev.local git.dev.local ...` 등록
 - `start.ps1` 실행 시 서버 LAN IP를 자동 감지 → `setup-client.ps1`을 동적 생성
 - 클라이언트 개발자는 서버에서 `setup-client.ps1`을 복사해 실행만 하면 됨 (IP 입력 불필요)
 
@@ -121,6 +125,9 @@ devenv/
 │   └── realm-devteam.json      # SSO realm 자동 import (클라이언트 사전 등록)
 ├── nginx/
 │   └── default.conf            # 서브도메인 → 서비스 라우팅
+├── portal/
+│   ├── index.html              # 포탈 페이지 (static HTML + Keycloak JS)
+│   └── silent-check-sso.html   # Keycloak JS adapter silent SSO 체크용 iframe 페이지
 └── scripts/
     ├── init-db.sql             # PostgreSQL 다중 DB/사용자 초기 생성
     └── init-services.ps1       # 서비스별 OIDC 초기설정 자동화
@@ -138,7 +145,7 @@ devenv/
 | gitea | gitea/gitea:1.22 | 3000, 22 | 2222(SSH) | gitea (PG) | gitea_data |
 | nextcloud | nextcloud:29-apache | 80 | - | nextcloud (PG) | nextcloud_data |
 | bookstack | lscr.io/linuxserver/bookstack:24.12 | 6875 | - | bookstack (MariaDB) | bookstack_data |
-| nginx | nginx:1.27-alpine | 80 | ${HTTP_PORT:-80} | - | - |
+| nginx | nginx:1.27-alpine | 80 | ${HTTP_PORT:-80} | - | ./portal (ro) |
 
 > 이미지 버전을 명시하여 재현성 확보. `latest` 사용 금지.
 
@@ -170,6 +177,7 @@ devenv/
 **Nginx**:
 - `client_max_body_size 10G` — 파일 업로드 크기 제한 (기본 1MB → 파일저장소 용도로 상향)
 - 프록시 헤더: `X-Forwarded-For`, `X-Forwarded-Proto`, `X-Forwarded-Host`
+- `portal.dev.local` — 포탈 정적 파일 서빙 (`./portal:/usr/share/nginx/html/portal:ro` 볼륨 마운트)
 
 ### 리소스 예상
 
@@ -192,6 +200,7 @@ devenv/
 
 | 클라이언트 | Client ID | Redirect URI | 방식 |
 |-----------|-----------|-------------|------|
+| **포탈** | **portal** | **http://portal.dev.local/*** | **OIDC (Keycloak JS adapter, public client)** |
 | Gitea | gitea | http://git.dev.local/user/oauth2/keycloak/callback | OIDC (네이티브 설정) |
 | Nextcloud | nextcloud | http://file.dev.local/apps/user_oidc/code | OIDC (앱 설치 후 설정) |
 | BookStack | bookstack | http://docs.dev.local/oidc/callback | OIDC (환경변수 설정) |
@@ -219,6 +228,104 @@ devenv/
 - **Keycloak 마스터 관리자**: admin / (ADMIN_PASSWORD from .env) — master realm, 콘솔 접근용
 - **devteam realm 관리자**: devadmin / (ADMIN_PASSWORD from .env) — enabled, Email Verified, realm-admin 역할
 - 일반 개발자는 SSO 가입 화면에서 직접 가입 → admin이 Email Verified 체크하면 사용 가능
+
+### 포탈 페이지 설계
+
+**URL**: `http://portal.dev.local`
+**파일**: `portal/index.html` (정적 HTML, Nginx가 직접 서빙)
+
+#### 기능
+1. **서비스 링크 목록** — 카드형 UI로 각 서비스 바로가기 표시
+   - 소스 저장소 (Gitea) → http://git.dev.local
+   - 파일 저장소 (Nextcloud) → http://file.dev.local
+   - 문서 저장소 (BookStack) → http://docs.dev.local
+   - SSO 관리 콘솔 (Keycloak) → http://sso.dev.local (관리자용)
+2. **SSO 로그인/로그아웃** — Keycloak JS adapter 사용
+   - 미인증 시: "SSO 로그인" 버튼 표시
+   - 인증 후: 사용자 이름/이메일 표시 + "로그아웃" 버튼
+3. **계정 관리** — Keycloak Account Console로 링크
+   - http://sso.dev.local/realms/devteam/account (비밀번호 변경, 프로필 수정)
+
+#### Keycloak 클라이언트 설정 (realm-devteam.json)
+```json
+{
+  "clientId": "portal",
+  "rootUrl": "http://portal.dev.local",
+  "publicClient": true,
+  "directAccessGrantsEnabled": false,
+  "redirectUris": ["http://portal.dev.local/*"],
+  "webOrigins": ["http://portal.dev.local"],
+  "protocol": "openid-connect",
+  "standardFlowEnabled": true
+}
+```
+> **public client** (secret 없음) — 브라우저 SPA에서 직접 사용하므로 confidential 불필요.
+
+#### Keycloak JS Adapter
+- CDN 불가 (LAN 환경) → Keycloak 서버에서 직접 로드:
+  `<script src="http://sso.dev.local/js/keycloak.js"></script>`
+- 초기화 코드:
+  ```javascript
+  const keycloak = new Keycloak({
+    url: 'http://sso.dev.local',
+    realm: 'devteam',
+    clientId: 'portal'
+  });
+  keycloak.init({
+    onLoad: 'check-sso',
+    silentCheckSsoRedirectUri: window.location.origin + '/silent-check-sso.html'
+  }).then(authenticated => {
+      if (authenticated) {
+        // 사용자 정보 표시: keycloak.tokenParsed.name, .email
+        // 로그아웃: keycloak.logout({ redirectUri: window.location.origin })
+      } else {
+        // 로그인 버튼 표시: keycloak.login()
+      }
+    });
+  ```
+- `check-sso`: 페이지 로드 시 이미 SSO 세션 있으면 자동 인증, 없으면 로그인 버튼만 표시
+- `silentCheckSsoRedirectUri`: hidden iframe으로 SSO 상태 확인 (리다이렉트 없이)
+- `silent-check-sso.html`: 내용은 `<html><body><script>parent.postMessage(location.href, location.origin)</script></body></html>` — Keycloak 공식 가이드 참조
+- `keycloak.logout({ redirectUri })`: 로그아웃 후 포탈로 복귀 (미지정 시 Keycloak 페이지에 머무름)
+
+#### Nginx 설정 (portal.dev.local 서버 블록)
+```nginx
+server {
+    listen 80;
+    server_name portal.dev.local;
+    root /usr/share/nginx/html/portal;
+    index index.html;
+    location / {
+        try_files $uri $uri/ /index.html;
+    }
+}
+```
+> `portal/` 디렉토리를 Nginx 컨테이너에 볼륨 마운트: `./portal:/usr/share/nginx/html/portal:ro`
+
+#### UI 레이아웃 (단일 HTML)
+```
+┌─────────────────────────────────────────────────────┐
+│  DevTeam Portal                    [사용자명] [로그아웃] │
+│                            또는    [SSO 로그인]       │
+├─────────────────────────────────────────────────────┤
+│                                                      │
+│  ┌──────────┐  ┌──────────┐  ┌──────────┐          │
+│  │  📦 소스  │  │  📁 파일  │  │  📄 문서  │          │
+│  │  저장소   │  │  저장소   │  │  저장소   │          │
+│  │  Gitea   │  │ Nextcloud│  │ BookStack│          │
+│  └──────────┘  └──────────┘  └──────────┘          │
+│                                                      │
+│  ┌──────────┐  ┌──────────┐                         │
+│  │  🔑 SSO  │  │  👤 계정  │                         │
+│  │  관리콘솔│  │   관리   │                         │
+│  │ Keycloak │  │ Account  │                         │
+│  └──────────┘  └──────────┘                         │
+│                                                      │
+└─────────────────────────────────────────────────────┘
+```
+- 인라인 CSS로 구현 (외부 의존성 없음, 에어갭 호환)
+- 반응형 카드 그리드 (CSS Grid / Flexbox)
+- SSO 관리 콘솔 / 계정 관리 카드는 인증 후에만 표시
 
 ---
 
@@ -263,7 +370,7 @@ devenv/
 ```
 - command: start-dev --import-realm
 - keycloak/realm-devteam.json → /opt/keycloak/data/import/ 에 볼륨 마운트
-- 클라이언트 3개 사전 등록: gitea, nextcloud, bookstack
+- 클라이언트 4개 사전 등록: portal, gitea, nextcloud, bookstack
 - 기본 사용자 devadmin 사전 생성
 - 초기화 스크립트에서는 realm 활성 여부만 확인
 ```
@@ -390,9 +497,9 @@ start.ps1이 서버 LAN IP를 감지한 후 아래 내용의 스크립트를 자
 1. 서버 IP가 하드코딩됨 (예: $ServerIP = "192.168.0.100")
 2. 관리자 권한 확인 (없으면 UAC 요청으로 자동 상승)
 3. hosts 파일에 다음 추가:
-   192.168.0.100 sso.dev.local git.dev.local file.dev.local docs.dev.local
+   192.168.0.100 portal.dev.local sso.dev.local git.dev.local file.dev.local docs.dev.local
 4. 이미 등록된 경우 IP만 갱신
-5. 브라우저에서 http://sso.dev.local 접근 테스트
+5. 브라우저에서 http://portal.dev.local 접근 테스트
 ```
 
 **클라이언트 실행 가이드** (start.ps1 완료 시 콘솔에 출력):
@@ -404,7 +511,7 @@ start.ps1이 서버 LAN IP를 감지한 후 아래 내용의 스크립트를 자
   3. 실행 정책 허용 후 스크립트 실행:
      Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass
      .\setup-client.ps1
-  4. 브라우저에서 http://sso.dev.local 접속 확인
+  4. 브라우저에서 http://portal.dev.local 접속 확인
 ═══════════════════════════════════════════════════════
 ```
 > 또는 스크립트 자체에 `-ExecutionPolicy Bypass` 자동 상승 로직을 포함시켜
@@ -424,13 +531,14 @@ start.ps1이 서버 LAN IP를 감지한 후 아래 내용의 스크립트를 자
 | 2 | docker-compose.yml 작성 | .env | docker-compose.yml |
 | 3 | Keycloak realm JSON (SSO 클라이언트 사전등록) | - | keycloak/realm-devteam.json |
 | 4 | Nginx 리버스 프록시 설정 | - | nginx/default.conf |
-| 5 | PostgreSQL 다중 DB 초기화 SQL | - | scripts/init-db.sql |
-| 6 | 서비스 초기설정 스크립트 | 2, 3 | scripts/init-services.ps1 |
-| 7 | 시작 스크립트 | 2, 4, 6 | start.ps1 |
-| 8 | 중지 스크립트 | 2 | stop.ps1 |
-| 9 | 백업 스크립트 | 2 | backup.ps1 |
-| 10 | 복원 스크립트 | 2, 9 | restore.ps1 |
-| 11 | README 문서 | 전체 | README.md |
+| 5 | 포탈 페이지 | - | portal/index.html, portal/silent-check-sso.html |
+| 6 | PostgreSQL 다중 DB 초기화 SQL | - | scripts/init-db.sql |
+| 7 | 서비스 초기설정 스크립트 | 2, 3 | scripts/init-services.ps1 |
+| 8 | 시작 스크립트 | 2, 4, 7 | start.ps1 |
+| 9 | 중지 스크립트 | 2 | stop.ps1 |
+| 10 | 백업 스크립트 | 2 | backup.ps1 |
+| 11 | 복원 스크립트 | 2, 10 | restore.ps1 |
+| 12 | README 문서 | 전체 | README.md |
 
 > setup-client.ps1은 start.ps1이 동적 생성하므로 별도 구현 불필요
 
@@ -455,6 +563,7 @@ start.ps1이 서버 LAN IP를 감지한 후 아래 내용의 스크립트를 자
 - **Nextcloud 프록시**: `trusted_proxies`, `overwrite.cli.url` 설정 필수 (URL 오생성 방지)
 - **Nginx 업로드 제한**: `client_max_body_size` 기본 1MB → 파일저장소용 상향 필수 (10G+ 권장)
 - **.env 보안**: 비밀번호 포함 파일이므로 .gitignore에 등록 필수
+- **Keycloak JS adapter**: `/js/keycloak.js`로 Keycloak 서버에서 직접 제공 → CDN 불필요, public client 사용
 
 ---
 
@@ -483,3 +592,6 @@ docker save -o devenv-images.tar `
 # 사내 서버에서 로드
 docker load -i devenv-images.tar
 ```
+
+> 포탈 페이지의 Keycloak JS adapter는 Keycloak 서버 자체에서 제공(`/js/keycloak.js`)하므로
+> 에어갭 환경에서도 CDN 없이 정상 동작.
