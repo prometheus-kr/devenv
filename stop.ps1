@@ -19,7 +19,7 @@ if ($Clean) {
         exit 0
     }
     Write-Host "▶ 완전 초기화 (볼륨 삭제)..." -ForegroundColor Yellow
-    docker compose down -v
+    docker compose down -v -t 10
 
     # 템플릿에서 생성된 파일 제거
     $generatedFiles = @(
@@ -36,6 +36,6 @@ if ($Clean) {
 }
 else {
     Write-Host "▶ 서비스 중지 (데이터 유지)..." -ForegroundColor Cyan
-    docker compose down
+    docker compose down -t 10
     Write-Host "✓ 모든 서비스 중지 완료 (볼륨 데이터는 유지됨)" -ForegroundColor Green
 }

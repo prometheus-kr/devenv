@@ -55,7 +55,17 @@ Get-Content ".env" | ForEach-Object {
     }
 }
 
-$requiredVars = @("BASE_DOMAIN", "ADMIN_PASSWORD", "POSTGRES_PASSWORD", "GITEA_CLIENT_SECRET", "NEXTCLOUD_CLIENT_SECRET", "BOOKSTACK_CLIENT_SECRET", "BOOKSTACK_DB_PASSWORD")
+# BookStack APP_KEY 자동 생성 (없으면)
+if (-not $envVars['BOOKSTACK_APP_KEY']) {
+    $keyBytes = New-Object byte[] 32
+    [System.Security.Cryptography.RandomNumberGenerator]::Fill($keyBytes)
+    $appKey = "base64:$([Convert]::ToBase64String($keyBytes))"
+    Add-Content -Path ".env" -Value "`nBOOKSTACK_APP_KEY=$appKey"
+    $envVars['BOOKSTACK_APP_KEY'] = $appKey
+    Write-OK "BOOKSTACK_APP_KEY 자동 생성 완료"
+}
+
+$requiredVars = @("BASE_DOMAIN", "ADMIN_PASSWORD", "POSTGRES_PASSWORD", "GITEA_CLIENT_SECRET", "NEXTCLOUD_CLIENT_SECRET", "BOOKSTACK_CLIENT_SECRET", "BOOKSTACK_DB_PASSWORD", "BOOKSTACK_APP_KEY")
 $missing = $requiredVars | Where-Object { -not $envVars[$_] }
 if ($missing) {
     Write-Host "✗ .env에 필수 변수가 비어있습니다: $($missing -join ', ')" -ForegroundColor Red
@@ -147,13 +157,13 @@ $elapsed = 0
 $interval = 5
 
 while ($elapsed -lt $maxWait) {
-    $health = docker compose ps --format json 2>&1 | ConvertFrom-Json
-    $unhealthy = $health | Where-Object { $_.Health -and $_.Health -ne "healthy" }
+    $raw = docker compose ps --format "table {{.Name}}\t{{.Health}}" 2>&1
+    $unhealthy = $raw | Select-Object -Skip 1 | Where-Object { $_ -match '\S' -and $_ -notmatch 'healthy' }
     if (-not $unhealthy) {
         Write-OK "모든 서비스 healthy"
         break
     }
-    $waiting = ($unhealthy | ForEach-Object { $_.Service }) -join ", "
+    $waiting = ($unhealthy | ForEach-Object { ($_ -split '\s+')[0] }) -join ", "
     Write-Host "  대기 중... ($waiting)" -ForegroundColor DarkGray
     Start-Sleep -Seconds $interval
     $elapsed += $interval
@@ -225,7 +235,7 @@ Write-Host ""
 Write-Host "  관리자 계정:" -ForegroundColor White
 Write-Host "    Keycloak (master) : admin / $($envVars['ADMIN_PASSWORD'])" -ForegroundColor White
 Write-Host "    Keycloak (devteam): devadmin / $($envVars['ADMIN_PASSWORD'])" -ForegroundColor White
-Write-Host "    Gitea             : admin / $($envVars['ADMIN_PASSWORD'])" -ForegroundColor White
+Write-Host "    Gitea             : devadmin / $($envVars['ADMIN_PASSWORD'])" -ForegroundColor White
 Write-Host "    Nextcloud         : admin / $($envVars['ADMIN_PASSWORD'])" -ForegroundColor White
 Write-Host ""
 

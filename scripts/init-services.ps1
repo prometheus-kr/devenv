@@ -53,29 +53,29 @@ function Initialize-Gitea {
 
     # 관리자 계정 확인/생성
     Write-Step "관리자 계정 확인..."
-    $userCheck = docker compose exec -T gitea gitea admin user list --admin 2>&1
-    if ($userCheck -match "admin") {
+    $userCheck = docker compose exec -T --user git gitea gitea admin user list --admin 2>&1
+    if ($userCheck -match "devadmin") {
         Write-Skip "관리자 계정 존재"
     }
     else {
         Write-Step "관리자 계정 생성..."
-        docker compose exec -T gitea gitea admin user create `
-            --admin --username admin --password $AdminPassword `
-            --email "admin@$BaseDomain" --must-change-password=false
+        docker compose exec -T --user git gitea gitea admin user create `
+            --admin --username devadmin --password $AdminPassword `
+            --email "devadmin@$BaseDomain" --must-change-password=false
         if ($LASTEXITCODE -ne 0) { throw "Gitea 관리자 계정 생성 실패" }
         Write-OK "관리자 계정 생성 완료"
     }
 
     # OAuth2 인증 소스 확인/등록
     Write-Step "OAuth2 인증 소스 확인..."
-    $authList = docker compose exec -T gitea gitea admin auth list 2>&1
-    if ($authList -match "Keycloak SSO") {
+    $authList = docker compose exec -T --user git gitea gitea admin auth list 2>&1
+    if ($authList -match "keycloak") {
         Write-Skip "OAuth2 인증 소스 등록됨"
     }
     else {
         Write-Step "OAuth2 인증 소스 등록..."
-        docker compose exec -T gitea gitea admin auth add-oauth `
-            --name "Keycloak SSO" `
+        docker compose exec -T --user git gitea gitea admin auth add-oauth `
+            --name keycloak `
             --provider openidConnect `
             --key gitea `
             --secret $GiteaClientSecret `
@@ -98,6 +98,8 @@ function Initialize-Nextcloud {
     docker compose exec -T -u www-data nextcloud php occ config:system:set trusted_proxies 0 --value="172.16.0.0/12"
     docker compose exec -T -u www-data nextcloud php occ config:system:set overwrite.cli.url --value="http://file.$BaseDomain"
     docker compose exec -T -u www-data nextcloud php occ config:system:set overwriteprotocol --value="http"
+    # Docker 내부 네트워크에서 Keycloak 접근 허용
+    docker compose exec -T -u www-data nextcloud php occ config:system:set allow_local_remote_servers --value=true --type=boolean
     Write-OK "프록시 설정 완료"
 
     # user_oidc 앱 설치
@@ -128,27 +130,70 @@ function Initialize-Nextcloud {
             --scope="openid email profile" `
             --unique-uid=0 `
             --mapping-uid="preferred_username"
+        # 로그인 페이지에 SSO 버튼 표시
+        docker compose exec -T -u www-data nextcloud php occ config:app:set user_oidc allow_multiple_user_backends --value=0
+        # HTTP 환경에서 OIDC 허용 (개발환경)
+        docker compose exec -T -u www-data nextcloud php occ config:app:set user_oidc allow_insecure_http --value=1
         if ($LASTEXITCODE -ne 0) { throw "Nextcloud OIDC 프로바이더 등록 실패" }
         Write-OK "OIDC 프로바이더 등록 완료"
     }
 }
 
 # ═══════════════════════════════════════════════════════
-#  BookStack — 환경변수로 자동 설정, 기본 관리자 비밀번호 변경
+#  BookStack — .env 파일 동기화 + 기본 관리자 비밀번호 변경
+#  LinuxServer.io 이미지는 최초 기동 시 /config/www/.env를
+#  기본값으로 생성하고, 이후 컨테이너 환경변수를 반영하지 않음.
+#  따라서 직접 .env 파일을 컨테이너 환경변수로 덮어씀.
 # ═══════════════════════════════════════════════════════
 function Initialize-BookStack {
     Write-Host "`n[BookStack] 초기화 확인" -ForegroundColor Yellow
-    Wait-ServiceReady "BookStack" "http://docs.$BaseDomain/status"
-    Write-OK "BookStack 응답 확인 (OIDC는 환경변수로 자동 설정)"
+    Wait-ServiceReady "BookStack" "http://docs.$BaseDomain/login"
+    Write-OK "BookStack 응답 확인"
 
-    # 기본 관리자(admin@admin.com) 비밀번호를 안전한 값으로 변경
-    Write-Step "기본 관리자 비밀번호 변경..."
-    docker compose exec -T bookstack php /app/www/artisan bookstack:reset-password --password="$AdminPassword" admin@admin.com 2>$null
+    # .env 파일을 컨테이너 환경변수 값으로 재생성
+    Write-Step "BookStack .env 파일 동기화..."
+    docker compose exec -T bookstack bash -c 'printf "%s\n" \
+        "APP_KEY=\"$APP_KEY\"" \
+        "APP_URL=\"$APP_URL\"" \
+        "DB_HOST=\"$DB_HOST\"" \
+        "DB_DATABASE=\"$DB_DATABASE\"" \
+        "DB_USERNAME=\"$DB_USERNAME\"" \
+        "DB_PASSWORD=\"$DB_PASSWORD\"" \
+        "AUTH_METHOD=\"$AUTH_METHOD\"" \
+        "OIDC_NAME=\"$OIDC_NAME\"" \
+        "OIDC_DISPLAY_NAME_CLAIMS=\"$OIDC_DISPLAY_NAME_CLAIMS\"" \
+        "OIDC_CLIENT_ID=\"$OIDC_CLIENT_ID\"" \
+        "OIDC_CLIENT_SECRET=\"$OIDC_CLIENT_SECRET\"" \
+        "OIDC_ISSUER=\"$OIDC_ISSUER\"" \
+        "OIDC_ISSUER_DISCOVER=\"$OIDC_ISSUER_DISCOVER\"" \
+        > /config/www/.env'
+    if ($LASTEXITCODE -ne 0) { throw "BookStack .env 파일 동기화 실패" }
+    Write-OK ".env 파일 동기화 완료"
+
+    # 설정 캐시 초기화
+    Write-Step "설정 캐시 초기화..."
+    docker compose exec -T bookstack php /app/www/artisan config:clear 2>$null
     if ($LASTEXITCODE -eq 0) {
-        Write-OK "기본 관리자 비밀번호 변경 완료 (admin@admin.com)"
+        Write-OK "설정 캐시 초기화 완료"
+    }
+
+    # BookStack OIDC는 issuer에 https:// 를 강제함 — 개발환경 http:// 허용 패치
+    Write-Step "OIDC HTTP issuer 허용 패치..."
+    docker compose cp "$PSScriptRoot/patch-bookstack-oidc.php" bookstack:/tmp/patch.php
+    docker compose exec -T bookstack php /tmp/patch.php
+    if ($LASTEXITCODE -eq 0) {
+        Write-OK "OIDC HTTP 패치 완료"
+    }
+
+    # 기본 관리자(admin@admin.com) — OIDC 모드에서는 로컬 로그인 비활성화 가능
+    # bookstack:create-admin으로 관리자 생성 확인
+    Write-Step "관리자 계정 확인..."
+    docker compose exec -T bookstack php /app/www/artisan bookstack:create-admin --email="admin@admin.com" --name="Admin" --password="$AdminPassword" 2>$null
+    if ($LASTEXITCODE -eq 0) {
+        Write-OK "관리자 계정 설정 완료 (admin@admin.com)"
     }
     else {
-        Write-Skip "기본 관리자 비밀번호 변경 불필요 또는 이미 처리됨"
+        Write-Skip "관리자 계정 이미 존재"
     }
 }
 

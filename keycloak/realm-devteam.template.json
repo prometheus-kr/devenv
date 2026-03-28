@@ -52,7 +52,7 @@
       "directAccessGrantsEnabled": false,
       "standardFlowEnabled": true,
       "secret": "__GITEA_CLIENT_SECRET__",
-      "redirectUris": ["http://git.__BASE_DOMAIN__/user/oauth2/keycloak/callback"],
+      "redirectUris": ["http://git.__BASE_DOMAIN__/*"],
       "webOrigins": ["http://git.__BASE_DOMAIN__"],
       "protocol": "openid-connect"
     },
@@ -66,7 +66,7 @@
       "directAccessGrantsEnabled": false,
       "standardFlowEnabled": true,
       "secret": "__NEXTCLOUD_CLIENT_SECRET__",
-      "redirectUris": ["http://file.__BASE_DOMAIN__/apps/user_oidc/code"],
+      "redirectUris": ["http://file.__BASE_DOMAIN__/*"],
       "webOrigins": ["http://file.__BASE_DOMAIN__"],
       "protocol": "openid-connect"
     },
@@ -80,7 +80,7 @@
       "directAccessGrantsEnabled": false,
       "standardFlowEnabled": true,
       "secret": "__BOOKSTACK_CLIENT_SECRET__",
-      "redirectUris": ["http://docs.__BASE_DOMAIN__/oidc/callback"],
+      "redirectUris": ["http://docs.__BASE_DOMAIN__/*"],
       "webOrigins": ["http://docs.__BASE_DOMAIN__"],
       "protocol": "openid-connect"
     }
