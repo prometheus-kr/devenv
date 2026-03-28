@@ -6,7 +6,8 @@
 param(
     [string]$AdminPassword,
     [string]$GiteaClientSecret,
-    [string]$NextcloudClientSecret
+    [string]$NextcloudClientSecret,
+    [string]$BaseDomain
 )
 
 $ErrorActionPreference = "Stop"
@@ -39,7 +40,7 @@ function Wait-ServiceReady {
 # ═══════════════════════════════════════════════════════
 function Initialize-Keycloak {
     Write-Host "`n[Keycloak] 초기화 확인" -ForegroundColor Yellow
-    Wait-ServiceReady "Keycloak" "http://sso.dev.local/realms/devteam/.well-known/openid-configuration"
+    Wait-ServiceReady "Keycloak" "http://sso.$BaseDomain/realms/devteam/.well-known/openid-configuration"
     Write-OK "devteam realm 활성 확인 완료"
 }
 
@@ -48,7 +49,7 @@ function Initialize-Keycloak {
 # ═══════════════════════════════════════════════════════
 function Initialize-Gitea {
     Write-Host "`n[Gitea] 초기화" -ForegroundColor Yellow
-    Wait-ServiceReady "Gitea" "http://git.dev.local/api/v1/version"
+    Wait-ServiceReady "Gitea" "http://git.$BaseDomain/api/v1/version"
 
     # 관리자 계정 확인/생성
     Write-Step "관리자 계정 확인..."
@@ -60,7 +61,7 @@ function Initialize-Gitea {
         Write-Step "관리자 계정 생성..."
         docker compose exec -T gitea gitea admin user create `
             --admin --username admin --password $AdminPassword `
-            --email "admin@dev.local" --must-change-password=false
+            --email "admin@$BaseDomain" --must-change-password=false
         if ($LASTEXITCODE -ne 0) { throw "Gitea 관리자 계정 생성 실패" }
         Write-OK "관리자 계정 생성 완료"
     }
@@ -78,7 +79,7 @@ function Initialize-Gitea {
             --provider openidConnect `
             --key gitea `
             --secret $GiteaClientSecret `
-            --auto-discover-url "http://sso.dev.local/realms/devteam/.well-known/openid-configuration" `
+            --auto-discover-url "http://sso.$BaseDomain/realms/devteam/.well-known/openid-configuration" `
             --skip-local-2fa=true
         if ($LASTEXITCODE -ne 0) { throw "Gitea OAuth2 소스 등록 실패" }
         Write-OK "OAuth2 인증 소스 등록 완료"
@@ -90,12 +91,12 @@ function Initialize-Gitea {
 # ═══════════════════════════════════════════════════════
 function Initialize-Nextcloud {
     Write-Host "`n[Nextcloud] 초기화" -ForegroundColor Yellow
-    Wait-ServiceReady "Nextcloud" "http://file.dev.local/status.php"
+    Wait-ServiceReady "Nextcloud" "http://file.$BaseDomain/status.php"
 
     # trusted_proxies 설정
     Write-Step "프록시 설정..."
     docker compose exec -T -u www-data nextcloud php occ config:system:set trusted_proxies 0 --value="172.16.0.0/12"
-    docker compose exec -T -u www-data nextcloud php occ config:system:set overwrite.cli.url --value="http://file.dev.local"
+    docker compose exec -T -u www-data nextcloud php occ config:system:set overwrite.cli.url --value="http://file.$BaseDomain"
     docker compose exec -T -u www-data nextcloud php occ config:system:set overwriteprotocol --value="http"
     Write-OK "프록시 설정 완료"
 
@@ -123,7 +124,7 @@ function Initialize-Nextcloud {
         docker compose exec -T -u www-data nextcloud php occ user_oidc:provider keycloak `
             --clientid="nextcloud" `
             --clientsecret="$NextcloudClientSecret" `
-            --discoveryuri="http://sso.dev.local/realms/devteam/.well-known/openid-configuration" `
+            --discoveryuri="http://sso.$BaseDomain/realms/devteam/.well-known/openid-configuration" `
             --scope="openid email profile" `
             --unique-uid=0 `
             --mapping-uid="preferred_username"
@@ -133,12 +134,22 @@ function Initialize-Nextcloud {
 }
 
 # ═══════════════════════════════════════════════════════
-#  BookStack — 환경변수로 자동 설정, 응답 확인만
+#  BookStack — 환경변수로 자동 설정, 기본 관리자 비밀번호 변경
 # ═══════════════════════════════════════════════════════
 function Initialize-BookStack {
     Write-Host "`n[BookStack] 초기화 확인" -ForegroundColor Yellow
-    Wait-ServiceReady "BookStack" "http://docs.dev.local/status"
+    Wait-ServiceReady "BookStack" "http://docs.$BaseDomain/status"
     Write-OK "BookStack 응답 확인 (OIDC는 환경변수로 자동 설정)"
+
+    # 기본 관리자(admin@admin.com) 비밀번호를 안전한 값으로 변경
+    Write-Step "기본 관리자 비밀번호 변경..."
+    docker compose exec -T bookstack php /app/www/artisan bookstack:reset-password --password="$AdminPassword" admin@admin.com 2>$null
+    if ($LASTEXITCODE -eq 0) {
+        Write-OK "기본 관리자 비밀번호 변경 완료 (admin@admin.com)"
+    }
+    else {
+        Write-Skip "기본 관리자 비밀번호 변경 불필요 또는 이미 처리됨"
+    }
 }
 
 # ═══════════════════════════════════════════════════════

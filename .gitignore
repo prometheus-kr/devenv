@@ -1,3 +1,6 @@
 .env
 setup-client.ps1
+keycloak/realm-devteam.json
+nginx/default.conf
+portal/index.html
 backups/

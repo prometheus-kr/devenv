@@ -12,7 +12,8 @@ $ErrorActionPreference = "Stop"
 Set-Location $PSScriptRoot
 
 $volumes = @("postgres_data", "mariadb_data", "gitea_data", "nextcloud_data", "bookstack_data")
-$projectName = "devenv"
+$projectName = (docker compose config --format json 2>$null | ConvertFrom-Json).name
+if (-not $projectName) { $projectName = "devenv" }
 
 function Write-Step { param([string]$msg) Write-Host "▶ $msg" -ForegroundColor White }
 function Write-OK { param([string]$msg) Write-Host "✓ $msg" -ForegroundColor Green }
@@ -97,11 +98,17 @@ docker compose up -d
 Write-OK "서비스 시작 완료"
 
 # ─── 8. 결과 ───
+# .env에서 BASE_DOMAIN 읽기
+$baseDomain = "dev.local"
+Get-Content "$PSScriptRoot\.env" -ErrorAction SilentlyContinue | ForEach-Object {
+    if ($_ -match '^\s*BASE_DOMAIN\s*=\s*(.+)') { $baseDomain = $Matches[1].Trim() }
+}
+
 Write-Host "`n═══════════════════════════════════════" -ForegroundColor Green
 Write-Host "  복원 완료!" -ForegroundColor Green
-Write-Host "  포탈        : http://portal.dev.local" -ForegroundColor White
-Write-Host "  소스 저장소 : http://git.dev.local" -ForegroundColor White
-Write-Host "  파일 저장소 : http://file.dev.local" -ForegroundColor White
-Write-Host "  문서 저장소 : http://docs.dev.local" -ForegroundColor White
-Write-Host "  SSO 관리    : http://sso.dev.local" -ForegroundColor White
+Write-Host "  포탈        : http://portal.$baseDomain" -ForegroundColor White
+Write-Host "  소스 저장소 : http://git.$baseDomain" -ForegroundColor White
+Write-Host "  파일 저장소 : http://file.$baseDomain" -ForegroundColor White
+Write-Host "  문서 저장소 : http://docs.$baseDomain" -ForegroundColor White
+Write-Host "  SSO 관리    : http://sso.$baseDomain" -ForegroundColor White
 Write-Host "═══════════════════════════════════════`n" -ForegroundColor Green

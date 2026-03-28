@@ -12,8 +12,6 @@ param(
 $ErrorActionPreference = "Stop"
 Set-Location $PSScriptRoot
 
-$Domains = @("portal.dev.local", "sso.dev.local", "git.dev.local", "file.dev.local", "docs.dev.local")
-
 function Write-Banner {
     param([string]$msg)
     Write-Host "`n═══════════════════════════════════════" -ForegroundColor Cyan
@@ -57,7 +55,7 @@ Get-Content ".env" | ForEach-Object {
     }
 }
 
-$requiredVars = @("ADMIN_PASSWORD", "POSTGRES_PASSWORD", "GITEA_CLIENT_SECRET", "NEXTCLOUD_CLIENT_SECRET", "BOOKSTACK_CLIENT_SECRET", "BOOKSTACK_DB_PASSWORD")
+$requiredVars = @("BASE_DOMAIN", "ADMIN_PASSWORD", "POSTGRES_PASSWORD", "GITEA_CLIENT_SECRET", "NEXTCLOUD_CLIENT_SECRET", "BOOKSTACK_CLIENT_SECRET", "BOOKSTACK_DB_PASSWORD")
 $missing = $requiredVars | Where-Object { -not $envVars[$_] }
 if ($missing) {
     Write-Host "✗ .env에 필수 변수가 비어있습니다: $($missing -join ', ')" -ForegroundColor Red
@@ -65,153 +63,179 @@ if ($missing) {
 }
 Write-OK ".env 검증 완료"
 
-# ─── 3. 서버 LAN IP 감지 ───# ─── 3. 서버 LAN IP 감지 ───
-Write-Step "서버 LAN IP 감지..."IP 감지..."
-$lanIP = (Get-NetIPAddress -AddressFamily IPv4 | Where-Object {P = (Get-NetIPAddress -AddressFamily IPv4 | Where-Object {
-    $_.IPAddress -notmatch "^(127\. | 169\.254\.)" -and $_.PrefixOrigin -ne "WellKnown" $_.PrefixOrigin -ne "WellKnown"
-} | Sort-Object -Property InterfaceIndex | Select-Object -First 1).IPAddress| Select-Object -First 1).IPAddress
+$baseDomain = $envVars["BASE_DOMAIN"]
+$Domains = @("portal", "sso", "git", "file", "docs") | ForEach-Object { "$_.$baseDomain" }
 
-if (-not $lanIP) {t $lanIP) {
-    Write-Warn "LAN IP를 자동 감지할 수 없습니다. 127.0.0.1을 사용합니다.".0.0.1을 사용합니다."
-$lanIP = "127.0.0.1"7.0.0.1"
+# ─── 3. 템플릿 파일 생성 (realm JSON, nginx conf, portal HTML) ───
+Write-Step "템플릿 파일 생성 (.env 값 반영)..."
+$placeholders = @{
+    '__BASE_DOMAIN__'              = $baseDomain
+    '__ADMIN_PASSWORD__'           = $envVars['ADMIN_PASSWORD']
+    '__GITEA_CLIENT_SECRET__'      = $envVars['GITEA_CLIENT_SECRET']
+    '__NEXTCLOUD_CLIENT_SECRET__'  = $envVars['NEXTCLOUD_CLIENT_SECRET']
+    '__BOOKSTACK_CLIENT_SECRET__'  = $envVars['BOOKSTACK_CLIENT_SECRET']
 }
-Write-OK "서버 LAN IP: $lanIP"rite-OK "서버 LAN IP: $lanIP"
 
-# ─── 4. hosts 파일 등록 ───
+function Expand-Template {
+    param([string]$TemplatePath, [string]$OutputPath, [hashtable]$Vars)
+    $content = Get-Content $TemplatePath -Raw
+    foreach ($kv in $Vars.GetEnumerator()) {
+        $content = $content -replace [regex]::Escape($kv.Key), $kv.Value
+    }
+    Set-Content -Path $OutputPath -Value $content -Encoding UTF8 -NoNewline
+}
+
+Expand-Template "$PSScriptRoot\keycloak\realm-devteam.template.json" "$PSScriptRoot\keycloak\realm-devteam.json" $placeholders
+Expand-Template "$PSScriptRoot\nginx\default.template.conf" "$PSScriptRoot\nginx\default.conf" $placeholders
+Expand-Template "$PSScriptRoot\portal\index.template.html" "$PSScriptRoot\portal\index.html" $placeholders
+Write-OK "realm-devteam.json, default.conf, index.html 생성 완료"
+
+# ─── 4. 서버 LAN IP 감지 ───
+Write-Step "서버 LAN IP 감지..."
+$lanIP = (Get-NetIPAddress -AddressFamily IPv4 | Where-Object {
+    $_.IPAddress -notmatch "^(127\.|169\.254\.)" -and $_.PrefixOrigin -ne "WellKnown"
+} | Sort-Object -Property InterfaceIndex | Select-Object -First 1).IPAddress
+
+if (-not $lanIP) {
+    Write-Warn "LAN IP를 자동 감지할 수 없습니다. 127.0.0.1을 사용합니다."
+    $lanIP = "127.0.0.1"
+}
+Write-OK "서버 LAN IP: $lanIP"
+
+# ─── 5. hosts 파일 등록 ───
 if (-not $SkipHosts) {
     Write-Step "hosts 파일에 도메인 등록..."
-    $hostsPath = "$env:SystemRoot\System32\drivers\etc\hosts":SystemRoot\System32\drivers\etc\hosts"
-$hostsLine = "127.0.0.1 $($Domains -join ' ')"
-$marker = "# devenv-managed"    $marker = "# devenv-managed"
+    $hostsPath = "$env:SystemRoot\System32\drivers\etc\hosts"
+    $hostsLine = "127.0.0.1 $($Domains -join ' ')"
+    $marker = "# devenv-managed"
 
-$isAdmin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)ole([Security.Principal.WindowsBuiltInRole]::Administrator)
+    $isAdmin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
 
-if ($isAdmin) {
-    n) {
-    $content = Get-Content $hostsPath -Raw -ErrorAction SilentlyContinue
-    if ($content -match [regex]::Escape($marker)) {
-        $content = $content -replace "(?m)^.*$([regex]::Escape($marker)).*$", "$hostsLine $marker"       $content = $content -replace "(?m)^.*$([regex]::Escape($marker)).*$", "$hostsLine $marker"
+    if ($isAdmin) {
+        $content = Get-Content $hostsPath -Raw -ErrorAction SilentlyContinue
+        if ($content -match [regex]::Escape($marker)) {
+            $content = $content -replace "(?m)^.*$([regex]::Escape($marker)).*$", "$hostsLine $marker"
+        }
+        else {
+            $content = $content.TrimEnd() + "`n$hostsLine $marker`n"
+        }
+        Set-Content -Path $hostsPath -Value $content -Encoding UTF8 -Force
+        Write-OK "hosts 파일 등록 완료"
     }
-    else {        } else {
-        $content = $content.TrimEnd() + "`n$hostsLine $marker`n"content.TrimEnd() + "`n$hostsLine $marker`n"
+    else {
+        Write-Warn "관리자 권한이 없어 hosts 파일을 수정할 수 없습니다."
+        Write-Warn "수동으로 hosts 파일에 다음을 추가해주세요:"
+        Write-Host "  $hostsLine" -ForegroundColor White
     }
-    Set-Content -Path $hostsPath -Value $content -Encoding UTF8 -Force
-    Write-OK "hosts 파일 등록 완료"
-} else {
-    Write-Warn "관리자 권한이 없어 hosts 파일을 수정할 수 없습니다."
-    Write-Warn "수동으로 hosts 파일에 다음을 추가해주세요:"rite-Warn "수동으로 hosts 파일에 다음을 추가해주세요:"
-    Write-Host "  $hostsLine" -ForegroundColor White   Write-Host "  $hostsLine" -ForegroundColor White
-}
 }
 
-# ─── 5. docker compose up ───
+# ─── 6. docker compose up ───
 if ($Pull) {
     Write-Step "최신 이미지 Pull..."
     docker compose pull
 }
 
-Write-Step "Docker Compose 시작..."시작..."
+Write-Step "Docker Compose 시작..."
 docker compose up -d
-if ($LASTEXITCODE -ne 0) { throw "docker compose up 실패" } { throw "docker compose up 실패" }
+if ($LASTEXITCODE -ne 0) { throw "docker compose up 실패" }
 Write-OK "모든 컨테이너 시작됨"
 
-# ─── 6. 서비스 헬스체크 (Nginx가 마지막 — 모든 서비스 의존) ───서비스 헬스체크 (Nginx가 마지막 — 모든 서비스 의존) ───
-Write-Step "서비스 준비 대기..."스 준비 대기..."
+# ─── 7. 서비스 헬스체크 (Nginx가 마지막 — 모든 서비스 의존) ───
+Write-Step "서비스 준비 대기..."
 $maxWait = 300
-$elapsed = 0 = 0
-$interval = 5rval = 5
+$elapsed = 0
+$interval = 5
 
 while ($elapsed -lt $maxWait) {
-    while ($elapsed -lt $maxWait) {
-        $health = docker compose ps --format json 2>&1 | ConvertFrom-JsonnvertFrom-Json
-        $unhealthy = $health | Where-Object { $_.Health -and $_.Health -ne "healthy" }= $health | Where-Object { $_.Health -and $_.Health -ne "healthy" }
-        if (-not $unhealthy) {
-            Write-OK "모든 서비스 healthy"스 healthy"
-        break        break
+    $health = docker compose ps --format json 2>&1 | ConvertFrom-Json
+    $unhealthy = $health | Where-Object { $_.Health -and $_.Health -ne "healthy" }
+    if (-not $unhealthy) {
+        Write-OK "모든 서비스 healthy"
+        break
     }
-    $waiting = ($unhealthy | ForEach-Object { $_.Service }) -join ", "_.Service }) -join ", "
-    Write-Host "  대기 중... ($waiting)" -ForegroundColor DarkGray  대기 중... ($waiting)" -ForegroundColor DarkGray
-            Start-Sleep -Seconds $intervalSleep -Seconds $interval
-            $elapsed += $interval   $elapsed += $interval
-        }
-
-        if ($elapsed -ge $maxWait) {
-            Write-Warn "일부 서비스가 시간 내 준비되지 않았습니다. 계속 진행합니다." 서비스가 시간 내 준비되지 않았습니다. 계속 진행합니다."
+    $waiting = ($unhealthy | ForEach-Object { $_.Service }) -join ", "
+    Write-Host "  대기 중... ($waiting)" -ForegroundColor DarkGray
+    Start-Sleep -Seconds $interval
+    $elapsed += $interval
 }
 
-# ─── 7. 서비스별 초기화 ───
+if ($elapsed -ge $maxWait) {
+    Write-Warn "일부 서비스가 시간 내 준비되지 않았습니다. 계속 진행합니다."
+}
+
+# ─── 8. 서비스별 초기화 ───
 if (-not $SkipInit) {
-    & "$PSScriptRoot\scripts\init-services.ps1" `ts\init-services.ps1" `
-                -AdminPassword $envVars["ADMIN_PASSWORD"] `       -AdminPassword $envVars["ADMIN_PASSWORD"] `
-                -GiteaClientSecret $envVars["GITEA_CLIENT_SECRET"] `        -GiteaClientSecret $envVars["GITEA_CLIENT_SECRET"] `
-                -NextcloudClientSecret $envVars["NEXTCLOUD_CLIENT_SECRET"]NT_SECRET"]
+    & "$PSScriptRoot\scripts\init-services.ps1" `
+        -AdminPassword $envVars["ADMIN_PASSWORD"] `
+        -GiteaClientSecret $envVars["GITEA_CLIENT_SECRET"] `
+        -NextcloudClientSecret $envVars["NEXTCLOUD_CLIENT_SECRET"] `
+        -BaseDomain $baseDomain
 }
 
-# ─── 8. setup-client.ps1 동적 생성 ───ps1 동적 생성 ───
+# ─── 9. setup-client.ps1 동적 생성 ───
 Write-Step "setup-client.ps1 생성..."
 $setupClientContent = @"
-            # ══════════════════════════════════════════════════════════════════════════════════
-            #  DevEnv 클라이언트 설정 — 서버 PC에서 자동 생성된 파일일
-            #  이 스크립트를 클라이언트 PC에서 관리자 권한으로 실행하세요.서 관리자 권한으로 실행하세요.
-            # ══════════════════════════════════════════════════════════════════════════════════════════════════
+# ═══════════════════════════════════════════════════════
+#  DevEnv 클라이언트 설정 — 서버 PC에서 자동 생성된 파일
+#  이 스크립트를 클라이언트 PC에서 관리자 권한으로 실행하세요.
+# ═══════════════════════════════════════════════════════
 
-            `$ServerIP = "$lanIP"
-            `$Domains = @("portal.dev.local", "sso.dev.local", "git.dev.local", "file.dev.local", "docs.dev.local")$Domains = @("portal.dev.local", "sso.dev.local", "git.dev.local", "file.dev.local", "docs.dev.local")
+`$ServerIP = "$lanIP"
+`$Domains = @("portal.$baseDomain", "sso.$baseDomain", "git.$baseDomain", "file.$baseDomain", "docs.$baseDomain")
 
-            # 관리자 권한 확인
-            `$isAdmin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator).Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
-        if (-not `$isAdmin) {
-            Write-Host "관리자 권한이 필요합니다. UAC 요청 중..." -ForegroundColor Yellow 요청 중..." -ForegroundColor Yellow
-    Start-Process pwsh -ArgumentList "-ExecutionPolicy Bypass -File `"`$PSCommandPath`"" -Verb RunAssh -ArgumentList "-ExecutionPolicy Bypass -File `"`$PSCommandPath`"" -Verb RunAs
+# 관리자 권한 확인
+`$isAdmin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
+if (-not `$isAdmin) {
+    Write-Host "관리자 권한이 필요합니다. UAC 요청 중..." -ForegroundColor Yellow
+    Start-Process pwsh -ArgumentList "-ExecutionPolicy Bypass -File `"`$PSCommandPath`"" -Verb RunAs
     exit
 }
 
-`$hostsPath = "`$env:SystemRoot\System32\drivers\etc\hosts"h = "`$env:SystemRoot\System32\drivers\etc\hosts"
-`$hostsLine = "`$ServerIP `$(`$Domains -join ' ')"$hostsLine = "`$ServerIP `$(`$Domains -join ' ')"
-`$marker = "# devenv-managed"d"
+`$hostsPath = "`$env:SystemRoot\System32\drivers\etc\hosts"
+`$hostsLine = "`$ServerIP `$(`$Domains -join ' ')"
+`$marker = "# devenv-managed"
 
-            `$content = Get-Content `$hostsPath -Raw -ErrorAction SilentlyContinueilentlyContinue
-            if (`$content -match [regex]::Escape(`$marker)) {
-                h [regex]::Escape(`$marker)) {
-                `$content = `$content -replace "(?m)^.*`$([regex]::Escape(`$marker)).*$", "`$hostsLine `$marker"Escape(`$marker)).*$", "`$hostsLine `$marker"
+`$content = Get-Content `$hostsPath -Raw -ErrorAction SilentlyContinue
+if (`$content -match [regex]::Escape(`$marker)) {
+    `$content = `$content -replace "(?m)^.*`$([regex]::Escape(`$marker)).*`$", "`$hostsLine `$marker"
 } else {
-    `$content = `$content.TrimEnd() + "`n`$hostsLine `$marker`n"    `$content = `$content.TrimEnd() + "`n`$hostsLine `$marker`n"
+    `$content = `$content.TrimEnd() + "`n`$hostsLine `$marker`n"
 }
 Set-Content -Path `$hostsPath -Value `$content -Encoding UTF8 -Force
 
 Write-Host "hosts 파일 등록 완료!" -ForegroundColor Green
 Write-Host "  `$hostsLine" -ForegroundColor White
 Write-Host ""
-Write-Host "브라우저에서 http://portal.dev.local 에 접속해보세요." -ForegroundColor Cyan
+Write-Host "브라우저에서 http://portal.$baseDomain 에 접속해보세요." -ForegroundColor Cyan
 Read-Host "아무 키나 누르면 종료합니다"
-"@@
-            Set-Content -Path "$PSScriptRoot\setup-client.ps1" -Value $setupClientContent -Encoding UTF8Set-Content -Path "$PSScriptRoot\setup-client.ps1" -Value $setupClientContent -Encoding UTF8
-            Write-OK "setup-client.ps1 생성 완료 (서버 IP: $lanIP)"P: $lanIP)"
+"@
+Set-Content -Path "$PSScriptRoot\setup-client.ps1" -Value $setupClientContent -Encoding UTF8
+Write-OK "setup-client.ps1 생성 완료 (서버 IP: $lanIP)"
 
-# ─── 9. 완료 메시지 ─── 메시지 ───
-Write-Banner "DevEnv 시작 완료!""DevEnv 시작 완료!"
+# ─── 10. 완료 메시지 ───
+Write-Banner "DevEnv 시작 완료!"
 
 Write-Host "  서비스 URL:" -ForegroundColor White
-Write-Host "    포탈        : http://portal.dev.local" -ForegroundColor Whitetp://portal.dev.local" -ForegroundColor White
-        Write-Host "    소스 저장소 : http://git.dev.local" -ForegroundColor White 저장소 : http://git.dev.local" -ForegroundColor White
-Write-Host "    파일 저장소 : http://file.dev.local" -ForegroundColor White
-Write-Host "    문서 저장소 : http://docs.dev.local" -ForegroundColor White
-Write-Host "    SSO 관리    : http://sso.dev.local" -ForegroundColor WhiteoundColor White
-Write-Host ""-Host ""
-Write-Host "  관리자 계정:" -ForegroundColor WhiteWrite-Host "  관리자 계정:" -ForegroundColor White
-Write-Host "    Keycloak (master) : admin / $($envVars['ADMIN_PASSWORD'])" -ForegroundColor White(master) : admin / $($envVars['ADMIN_PASSWORD'])" -ForegroundColor White
-        Write-Host "    Keycloak (devteam): devadmin / $($envVars['ADMIN_PASSWORD'])" -ForegroundColor Whiteeycloak (devteam): devadmin / $($envVars['ADMIN_PASSWORD'])" -ForegroundColor White
-Write-Host "    Gitea             : admin / $($envVars['ADMIN_PASSWORD'])" -ForegroundColor White   Gitea             : admin / $($envVars['ADMIN_PASSWORD'])" -ForegroundColor White
-        Write-Host "    Nextcloud         : admin / $($envVars['ADMIN_PASSWORD'])" -ForegroundColor White
-        Write-Host ""
+Write-Host "    포탈        : http://portal.$baseDomain" -ForegroundColor White
+Write-Host "    소스 저장소 : http://git.$baseDomain" -ForegroundColor White
+Write-Host "    파일 저장소 : http://file.$baseDomain" -ForegroundColor White
+Write-Host "    문서 저장소 : http://docs.$baseDomain" -ForegroundColor White
+Write-Host "    SSO 관리    : http://sso.$baseDomain" -ForegroundColor White
+Write-Host ""
+Write-Host "  관리자 계정:" -ForegroundColor White
+Write-Host "    Keycloak (master) : admin / $($envVars['ADMIN_PASSWORD'])" -ForegroundColor White
+Write-Host "    Keycloak (devteam): devadmin / $($envVars['ADMIN_PASSWORD'])" -ForegroundColor White
+Write-Host "    Gitea             : admin / $($envVars['ADMIN_PASSWORD'])" -ForegroundColor White
+Write-Host "    Nextcloud         : admin / $($envVars['ADMIN_PASSWORD'])" -ForegroundColor White
+Write-Host ""
 
-        Write-Host "═══════════════════════════════════════════════════════" -ForegroundColor Yellow══════════════════════════════════" -ForegroundColor Yellow
-Write-Host "  타 PC에서 접속하려면:" -ForegroundColor Yellow-Host "  타 PC에서 접속하려면:" -ForegroundColor Yellow
-Write-Host "  1. 이 파일을 클라이언트 PC에 복사: setup-client.ps1" -ForegroundColor WhiteWrite-Host "  1. 이 파일을 클라이언트 PC에 복사: setup-client.ps1" -ForegroundColor White
-Write-Host "  2. PowerShell을 관리자 권한으로 실행" -ForegroundColor White한으로 실행" -ForegroundColor White
-        Write-Host "  3. 실행 정책 허용 후 스크립트 실행:" -ForegroundColor White용 후 스크립트 실행:" -ForegroundColor White
-Write-Host "     Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass" -ForegroundColor GrayutionPolicy Bypass" -ForegroundColor Gray
-        Write-Host "     .\setup-client.ps1" -ForegroundColor Grayrite-Host "     .\setup-client.ps1" -ForegroundColor Gray
-        Write-Host "  4. 브라우저에서 http://portal.dev.local 접속 확인" -ForegroundColor WhiteWrite-Host "  4. 브라우저에서 http://portal.dev.local 접속 확인" -ForegroundColor White
-        Write-Host "  서버 LAN IP: $lanIP" -ForegroundColor CyananIP" -ForegroundColor Cyan
-Write-Host "═══════════════════════════════════════════════════════" -ForegroundColor Yellow════════════════════════" -ForegroundColor Yellow
+Write-Host "═══════════════════════════════════════════════════════" -ForegroundColor Yellow
+Write-Host "  타 PC에서 접속하려면:" -ForegroundColor Yellow
+Write-Host "  1. 이 파일을 클라이언트 PC에 복사: setup-client.ps1" -ForegroundColor White
+Write-Host "  2. PowerShell을 관리자 권한으로 실행" -ForegroundColor White
+Write-Host "  3. 실행 정책 허용 후 스크립트 실행:" -ForegroundColor White
+Write-Host "     Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass" -ForegroundColor Gray
+Write-Host "     .\setup-client.ps1" -ForegroundColor Gray
+Write-Host "  4. 브라우저에서 http://portal.$baseDomain 접속 확인" -ForegroundColor White
+Write-Host "  서버 LAN IP: $lanIP" -ForegroundColor Cyan
+Write-Host "═══════════════════════════════════════════════════════" -ForegroundColor Yellow

@@ -14,64 +14,74 @@
       {
         "name": "user",
         "description": "Default user role"
+      },
+      {
+        "name": "default-roles-devteam",
+        "description": "Composite role for default realm roles",
+        "composite": true,
+        "composites": {
+          "realm": ["user"]
+        }
       }
     ]
   },
-  "defaultRoles": ["user"],
+  "defaultRole": {
+    "name": "default-roles-devteam"
+  },
   "clients": [
     {
       "clientId": "portal",
       "name": "DevTeam Portal",
-      "rootUrl": "http://portal.dev.local",
+      "rootUrl": "http://portal.__BASE_DOMAIN__",
       "baseUrl": "/",
       "enabled": true,
       "publicClient": true,
       "directAccessGrantsEnabled": false,
       "standardFlowEnabled": true,
-      "redirectUris": ["http://portal.dev.local/*"],
-      "webOrigins": ["http://portal.dev.local"],
+      "redirectUris": ["http://portal.__BASE_DOMAIN__/*"],
+      "webOrigins": ["http://portal.__BASE_DOMAIN__"],
       "protocol": "openid-connect"
     },
     {
       "clientId": "gitea",
       "name": "Gitea",
-      "rootUrl": "http://git.dev.local",
+      "rootUrl": "http://git.__BASE_DOMAIN__",
       "baseUrl": "/",
       "enabled": true,
       "publicClient": false,
       "directAccessGrantsEnabled": false,
       "standardFlowEnabled": true,
-      "secret": "gitea-oidc-secret-k7x9m2",
-      "redirectUris": ["http://git.dev.local/user/oauth2/keycloak/callback"],
-      "webOrigins": ["http://git.dev.local"],
+      "secret": "__GITEA_CLIENT_SECRET__",
+      "redirectUris": ["http://git.__BASE_DOMAIN__/user/oauth2/keycloak/callback"],
+      "webOrigins": ["http://git.__BASE_DOMAIN__"],
       "protocol": "openid-connect"
     },
     {
       "clientId": "nextcloud",
       "name": "Nextcloud",
-      "rootUrl": "http://file.dev.local",
+      "rootUrl": "http://file.__BASE_DOMAIN__",
       "baseUrl": "/",
       "enabled": true,
       "publicClient": false,
       "directAccessGrantsEnabled": false,
       "standardFlowEnabled": true,
-      "secret": "nextcloud-oidc-secret-p4w8n1",
-      "redirectUris": ["http://file.dev.local/apps/user_oidc/code"],
-      "webOrigins": ["http://file.dev.local"],
+      "secret": "__NEXTCLOUD_CLIENT_SECRET__",
+      "redirectUris": ["http://file.__BASE_DOMAIN__/apps/user_oidc/code"],
+      "webOrigins": ["http://file.__BASE_DOMAIN__"],
       "protocol": "openid-connect"
     },
     {
       "clientId": "bookstack",
       "name": "BookStack",
-      "rootUrl": "http://docs.dev.local",
+      "rootUrl": "http://docs.__BASE_DOMAIN__",
       "baseUrl": "/",
       "enabled": true,
       "publicClient": false,
       "directAccessGrantsEnabled": false,
       "standardFlowEnabled": true,
-      "secret": "bookstack-oidc-secret-r6y3v5",
-      "redirectUris": ["http://docs.dev.local/oidc/callback"],
-      "webOrigins": ["http://docs.dev.local"],
+      "secret": "__BOOKSTACK_CLIENT_SECRET__",
+      "redirectUris": ["http://docs.__BASE_DOMAIN__/oidc/callback"],
+      "webOrigins": ["http://docs.__BASE_DOMAIN__"],
       "protocol": "openid-connect"
     }
   ],
@@ -82,11 +92,11 @@
       "emailVerified": true,
       "firstName": "Dev",
       "lastName": "Admin",
-      "email": "devadmin@dev.local",
+      "email": "devadmin@__BASE_DOMAIN__",
       "credentials": [
         {
           "type": "password",
-          "value": "devenv2026!",
+          "value": "__ADMIN_PASSWORD__",
           "temporary": false
         }
       ],

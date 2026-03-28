@@ -74,9 +74,9 @@ services:
             GITEA__database__NAME: gitea
             GITEA__database__USER: gitea
             GITEA__database__PASSWD: ${POSTGRES_PASSWORD}
-            GITEA__server__ROOT_URL: http://git.dev.local
+            GITEA__server__ROOT_URL: http://git.${BASE_DOMAIN}
             GITEA__server__SSH_PORT: 2222
-            GITEA__server__SSH_DOMAIN: git.dev.local
+            GITEA__server__SSH_DOMAIN: git.${BASE_DOMAIN}
             GITEA__service__DISABLE_REGISTRATION: "true"
             INSTALL_LOCK: "true"
         volumes:
@@ -106,8 +106,8 @@ services:
             POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
             NEXTCLOUD_ADMIN_USER: admin
             NEXTCLOUD_ADMIN_PASSWORD: ${ADMIN_PASSWORD}
-            NEXTCLOUD_TRUSTED_DOMAINS: "file.dev.local"
-            OVERWRITECLIURL: http://file.dev.local
+            NEXTCLOUD_TRUSTED_DOMAINS: "file.${BASE_DOMAIN}"
+            OVERWRITECLIURL: http://file.${BASE_DOMAIN}
             OVERWRITEPROTOCOL: http
         volumes:
             - nextcloud_data:/var/www/html
@@ -128,7 +128,7 @@ services:
         image: lscr.io/linuxserver/bookstack:24.12
         restart: unless-stopped
         environment:
-            APP_URL: http://docs.dev.local
+            APP_URL: http://docs.${BASE_DOMAIN}
             DB_HOST: mariadb
             DB_DATABASE: bookstack
             DB_USERNAME: bookstack
@@ -138,7 +138,7 @@ services:
             OIDC_DISPLAY_NAME_CLAIMS: name
             OIDC_CLIENT_ID: bookstack
             OIDC_CLIENT_SECRET: ${BOOKSTACK_CLIENT_SECRET}
-            OIDC_ISSUER: http://sso.dev.local/realms/devteam
+            OIDC_ISSUER: http://sso.${BASE_DOMAIN}/realms/devteam
             OIDC_ISSUER_DISCOVER: "true"
         volumes:
             - bookstack_data:/config
@@ -182,11 +182,11 @@ services:
         networks:
             devnet:
                 aliases:
-                    - sso.dev.local
-                    - portal.dev.local
-                    - git.dev.local
-                    - file.dev.local
-                    - docs.dev.local
+                    - sso.${BASE_DOMAIN}
+                    - portal.${BASE_DOMAIN}
+                    - git.${BASE_DOMAIN}
+                    - file.${BASE_DOMAIN}
+                    - docs.${BASE_DOMAIN}
 
 volumes:
     postgres_data:

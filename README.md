@@ -4,13 +4,15 @@
 
 ## 서비스 구성
 
-| 서비스 | URL | 설명 |
+| 서비스 | URL (기본 `BASE_DOMAIN=dev.local`) | 설명 |
 |--------|-----|------|
 | **포탈** | http://portal.dev.local | 서비스 대시보드, SSO 로그인/로그아웃 |
 | **Gitea** | http://git.dev.local | Git 소스 저장소 |
 | **Nextcloud** | http://file.dev.local | 파일 저장소 |
 | **BookStack** | http://docs.dev.local | 문서/위키 저장소 |
 | **Keycloak** | http://sso.dev.local | SSO 관리 콘솔 |
+
+> `.env`의 `BASE_DOMAIN`을 변경하면 모든 도메인이 자동 반영됩니다.
 
 ## 요구사항
 
@@ -30,7 +32,8 @@ Copy-Item .env.example .env
 ```
 
 `start.ps1`이 자동으로:
-- hosts 파일에 `*.dev.local` 도메인 등록
+- hosts 파일에 `*.{BASE_DOMAIN}` 도메인 등록
+- 템플릿 파일에서 설정 파일 자동 생성 (realm JSON, nginx conf, portal HTML)
 - Docker Compose 시작 및 헬스체크
 - 각 서비스 OIDC 초기설정 (멱등성 보장)
 - 클라이언트용 `setup-client.ps1` 동적 생성
@@ -102,12 +105,15 @@ devenv/
 ├── restore.ps1               # 복원
 ├── PLAN.md                   # 상세 계획서
 ├── keycloak/
-│   └── realm-devteam.json    # SSO realm 설정
+│   ├── realm-devteam.template.json  # SSO realm 템플릿
+│   └── realm-devteam.json           # (자동 생성, .gitignore)
 ├── nginx/
-│   └── default.conf          # 리버스 프록시
+│   ├── default.template.conf        # 리버스 프록시 템플릿
+│   └── default.conf                 # (자동 생성, .gitignore)
 ├── portal/
-│   ├── index.html            # 포탈 페이지
-│   └── silent-check-sso.html # SSO 체크용
+│   ├── index.template.html          # 포탈 페이지 템플릿
+│   ├── index.html                   # (자동 생성, .gitignore)
+│   └── silent-check-sso.html        # SSO 체크용
 └── scripts/
     ├── init-db.sh            # PostgreSQL 다중 DB 생성
     └── init-services.ps1     # 서비스별 OIDC 설정

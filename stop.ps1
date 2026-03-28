@@ -20,7 +20,19 @@ if ($Clean) {
     }
     Write-Host "▶ 완전 초기화 (볼륨 삭제)..." -ForegroundColor Yellow
     docker compose down -v
-    Write-Host "✓ 모든 컨테이너 및 볼륨 삭제 완료" -ForegroundColor Green
+
+    # 템플릿에서 생성된 파일 제거
+    $generatedFiles = @(
+        "$PSScriptRoot\keycloak\realm-devteam.json",
+        "$PSScriptRoot\nginx\default.conf",
+        "$PSScriptRoot\portal\index.html",
+        "$PSScriptRoot\setup-client.ps1"
+    )
+    foreach ($f in $generatedFiles) {
+        if (Test-Path $f) { Remove-Item $f -Force }
+    }
+
+    Write-Host "✓ 모든 컨테이너, 볼륨 및 생성된 설정 파일 삭제 완료" -ForegroundColor Green
 }
 else {
     Write-Host "▶ 서비스 중지 (데이터 유지)..." -ForegroundColor Cyan
