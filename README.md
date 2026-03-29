@@ -129,8 +129,8 @@ devenv/
 docker save -o devenv-images.tar `
   postgres:16-alpine mariadb:11 `
   quay.io/keycloak/keycloak:24.0 `
-  gitea/gitea:1.22 nextcloud:29-apache `
-  lscr.io/linuxserver/bookstack:24.12 `
+  gitea/gitea:1.22 nextcloud:31-apache `
+  lscr.io/linuxserver/bookstack:24.12.1 `
   nginx:1.27-alpine
 
 # 사내 서버에서
