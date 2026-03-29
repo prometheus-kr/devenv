@@ -152,21 +152,7 @@ function Initialize-BookStack {
 
     # .env 파일을 컨테이너 환경변수 값으로 재생성
     Write-Step "BookStack .env 파일 동기화..."
-    docker compose exec -T bookstack bash -c 'printf "%s\n" \
-        "APP_KEY=\"$APP_KEY\"" \
-        "APP_URL=\"$APP_URL\"" \
-        "DB_HOST=\"$DB_HOST\"" \
-        "DB_DATABASE=\"$DB_DATABASE\"" \
-        "DB_USERNAME=\"$DB_USERNAME\"" \
-        "DB_PASSWORD=\"$DB_PASSWORD\"" \
-        "AUTH_METHOD=\"$AUTH_METHOD\"" \
-        "OIDC_NAME=\"$OIDC_NAME\"" \
-        "OIDC_DISPLAY_NAME_CLAIMS=\"$OIDC_DISPLAY_NAME_CLAIMS\"" \
-        "OIDC_CLIENT_ID=\"$OIDC_CLIENT_ID\"" \
-        "OIDC_CLIENT_SECRET=\"$OIDC_CLIENT_SECRET\"" \
-        "OIDC_ISSUER=\"$OIDC_ISSUER\"" \
-        "OIDC_ISSUER_DISCOVER=\"$OIDC_ISSUER_DISCOVER\"" \
-        > /config/www/.env'
+    docker compose exec -T bookstack bash -c 'printenv | grep -E "^(APP_KEY|APP_URL|DB_HOST|DB_DATABASE|DB_USERNAME|DB_PASSWORD|AUTH_METHOD|OIDC_NAME|OIDC_DISPLAY_NAME_CLAIMS|OIDC_CLIENT_ID|OIDC_CLIENT_SECRET|OIDC_ISSUER|OIDC_ISSUER_DISCOVER)=" | sed "s/=\(.*\)/=\"\1\"/" > /config/www/.env'
     if ($LASTEXITCODE -ne 0) { throw "BookStack .env 파일 동기화 실패" }
     Write-OK ".env 파일 동기화 완료"
 
