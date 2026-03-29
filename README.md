@@ -85,7 +85,7 @@ Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass
 |--------|--------|----------|------|
 | Keycloak (master) | admin | .env의 ADMIN_PASSWORD | 마스터 관리자 |
 | Keycloak (devteam) | devadmin | .env의 ADMIN_PASSWORD | realm 관리자 |
-| Gitea | admin | .env의 ADMIN_PASSWORD | 자동 생성 |
+| Gitea | devadmin | .env의 ADMIN_PASSWORD | 자동 생성 |
 | Nextcloud | admin | .env의 ADMIN_PASSWORD | 자동 생성 |
 | BookStack | - | - | SSO 첫 로그인 시 자동 생성 |
 
@@ -115,8 +115,9 @@ devenv/
 │   ├── index.html                   # (자동 생성, .gitignore)
 │   └── silent-check-sso.html        # SSO 체크용
 └── scripts/
-    ├── init-db.sh            # PostgreSQL 다중 DB 생성
-    └── init-services.ps1     # 서비스별 OIDC 설정
+    ├── init-db.sh                # PostgreSQL 다중 DB 생성
+    ├── init-services.ps1         # 서비스별 OIDC 설정
+    └── patch-bookstack-oidc.php  # BookStack HTTP OIDC 허용 패치
 ```
 
 ## 에어갭 환경

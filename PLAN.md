@@ -50,7 +50,7 @@
                               ├── sso.dev.local      ──▶ Keycloak :8080 (SSO)
                               ├── git.dev.local      ──▶ Gitea :3000   (소스저장소)
                               ├── file.dev.local     ──▶ Nextcloud :80 (파일저장소)
-                              └── docs.dev.local     ──▶ BookStack :6875 (문서저장소)
+                              └── docs.dev.local     ──▶ BookStack :80   (문서저장소)
 
 [PostgreSQL] ◀── Keycloak, Gitea, Nextcloud 공유 DB
 [MariaDB]    ◀── BookStack 전용 DB (MySQL/MariaDB만 지원)
@@ -122,15 +122,19 @@ devenv/
 ├── PLAN.md                     # 이 파일 (계획서)
 ├── setup-client.ps1            # (start.ps1이 동적 생성) 클라이언트 PC용 hosts 등록
 ├── keycloak/
-│   └── realm-devteam.json      # SSO realm 자동 import (클라이언트 사전 등록)
+│   ├── realm-devteam.template.json  # SSO realm 템플릿 (__BASE_DOMAIN__ 등 플레이스홀더)
+│   └── realm-devteam.json           # (start.ps1이 자동 생성, .gitignore)
 ├── nginx/
-│   └── default.conf            # 서브도메인 → 서비스 라우팅
+│   ├── default.template.conf        # 리버스 프록시 템플릿
+│   └── default.conf                 # (start.ps1이 자동 생성, .gitignore)
 ├── portal/
-│   ├── index.html              # 포탈 페이지 (static HTML + Keycloak JS)
-│   └── silent-check-sso.html   # Keycloak JS adapter silent SSO 체크용 iframe 페이지
+│   ├── index.template.html          # 포탈 페이지 템플릿
+│   ├── index.html                   # (start.ps1이 자동 생성, .gitignore)
+│   └── silent-check-sso.html        # Keycloak JS adapter silent SSO 체크용 iframe 페이지
 └── scripts/
-    ├── init-db.sh              # PostgreSQL 다중 DB/사용자 초기 생성 (.sh로 환경변수 접근)
-    └── init-services.ps1       # 서비스별 OIDC 초기설정 자동화
+    ├── init-db.sh                   # PostgreSQL 다중 DB/사용자 초기 생성
+    ├── init-services.ps1            # 서비스별 OIDC 초기설정 자동화
+    └── patch-bookstack-oidc.php     # BookStack OIDC HTTP 허용 패치 (개발환경)
 ```
 
 ---
@@ -143,8 +147,8 @@ devenv/
 | mariadb | mariadb:11 | 3306 | - | - | mariadb_data |
 | keycloak | quay.io/keycloak/keycloak:24.0 | 8080 | - | keycloak (PG) | - |
 | gitea | gitea/gitea:1.22 | 3000, 22 | 2222(SSH) | gitea (PG) | gitea_data |
-| nextcloud | nextcloud:29-apache | 80 | - | nextcloud (PG) | nextcloud_data |
-| bookstack | lscr.io/linuxserver/bookstack:24.12 | 6875 | - | bookstack (MariaDB) | bookstack_data |
+| nextcloud | nextcloud:31-apache | 80 | - | nextcloud (PG) | nextcloud_data |
+| bookstack | lscr.io/linuxserver/bookstack:24.12.1 | 80 | - | bookstack (MariaDB) | bookstack_data |
 | nginx | nginx:1.27-alpine | 80 | ${HTTP_PORT:-80} | - | ./portal (ro) |
 
 > 이미지 버전을 명시하여 재현성 확보. `latest` 사용 금지.
@@ -201,9 +205,12 @@ devenv/
 | 클라이언트 | Client ID | Redirect URI | 방식 |
 |-----------|-----------|-------------|------|
 | **포탈** | **portal** | **http://portal.dev.local/*** | **OIDC (Keycloak JS adapter, public client)** |
-| Gitea | gitea | http://git.dev.local/user/oauth2/keycloak/callback | OIDC (네이티브 설정) |
-| Nextcloud | nextcloud | http://file.dev.local/apps/user_oidc/code | OIDC (앱 설치 후 설정) |
-| BookStack | bookstack | http://docs.dev.local/oidc/callback | OIDC (환경변수 설정) |
+| Gitea | gitea | http://git.dev.local/* | OIDC (네이티브 설정) |
+| Nextcloud | nextcloud | http://file.dev.local/* | OIDC (앱 설치 후 설정) |
+| BookStack | bookstack | http://docs.dev.local/* | OIDC (환경변수 설정) |
+
+> **Redirect URI 와일드카드**: 개발 환경이므로 모든 클라이언트에 `/*` 패턴 사용.
+> 실제 콜백 경로 — Gitea: `/user/oauth2/keycloak/callback`, Nextcloud: `/apps/user_oidc/code`, BookStack: `/oidc/callback`
 
 ### 사용자 가입 / 승인 정책
 
@@ -315,17 +322,17 @@ server {
 │  │  Gitea   │  │ Nextcloud│  │ BookStack│          │
 │  └──────────┘  └──────────┘  └──────────┘          │
 │                                                      │
-│  ┌──────────┐  ┌──────────┐                         │
-│  │  🔑 SSO  │  │  👤 계정  │                         │
-│  │  관리콘솔│  │   관리   │                         │
-│  │ Keycloak │  │ Account  │                         │
-│  └──────────┘  └──────────┘                         │
+│  ┌──────────┐                                        │
+│  │  🔑 SSO  │                                        │
+│  │  관리콘솔│  ← 로그인 여부와 관계없이 항상 표시     │
+│  │ Keycloak │                                        │
+│  └──────────┘                                        │
 │                                                      │
 └─────────────────────────────────────────────────────┘
 ```
 - 인라인 CSS로 구현 (외부 의존성 없음, 에어갭 호환)
 - 반응형 카드 그리드 (CSS Grid / Flexbox)
-- SSO 관리 콘솔 / 계정 관리 카드는 인증 후에만 표시
+- SSO 관리 콘솔 카드는 항상 표시 (계정 관리는 헤더 버튼으로 제공)
 
 ---
 
@@ -339,20 +346,25 @@ server {
 ```
 실행 흐름:
 1. Docker Desktop 실행 확인
-2. .env 파일 검증
-3. 서버 LAN IP 자동 감지
-4. hosts 파일에 *.dev.local → 127.0.0.1 등록 (관리자 권한)
-5. docker compose up -d
-6. 서비스 헬스체크 (PostgreSQL + MariaDB → Keycloak → 나머지 순서)
-7. 서비스별 초기화 스크립트 순차 호출:
+2. .env 파일 검증 (BOOKSTACK_APP_KEY 미설정 시 자동 생성)
+3. 템플릿 확장 (Expand-Template 함수):
+   - keycloak/realm-devteam.template.json → realm-devteam.json
+   - nginx/default.template.conf → default.conf
+   - portal/index.template.html → index.html
+   ※ __BASE_DOMAIN__, __KEYCLOAK_CLIENT_SECRET_*__ 등 플레이스홀더를 .env 값으로 치환
+4. 서버 LAN IP 자동 감지
+5. hosts 파일에 *.dev.local → 127.0.0.1 등록 (관리자 권한)
+6. docker compose up -d
+7. 서비스 헬스체크 (PostgreSQL + MariaDB → Keycloak → 나머지 순서)
+8. 서비스별 초기화 스크립트 순차 호출:
    ├── Initialize-Keycloak   : realm 자동 생성 확인
    ├── Initialize-Gitea      : 관리자 생성 + OAuth2 소스 등록
    ├── Initialize-Nextcloud  : 관리자 생성 + OIDC 앱 설치 + 프로바이더 등록
-   └── Initialize-BookStack  : 환경변수로 자동 (확인만)
-8. 최종 검증 (각 서비스 로그인 페이지에 SSO 버튼 존재 확인)
-9. 서비스 URL + 계정 정보 출력
-10. setup-client.ps1 동적 생성 (서버 LAN IP를 하드코딩)
-11. 클라이언트 접속 안내 출력:
+   └── Initialize-BookStack  : .env 동기화 + OIDC HTTP 패치 + 관리자 생성
+9. 최종 검증 (각 서비스 로그인 페이지에 SSO 버튼 존재 확인)
+10. 서비스 URL + 계정 정보 출력
+11. setup-client.ps1 동적 생성 (서버 LAN IP를 하드코딩)
+12. 클라이언트 접속 안내 출력:
     - 서버 LAN IP 표시
     - "setup-client.ps1 을 클라이언트 PC에 복사 후 실행" 안내
 ```
@@ -382,13 +394,20 @@ server {
    - 없으면: docker exec → gitea admin user create --admin ...
 3. OAuth2 인증 소스 등록 확인
    - 없으면: docker exec → gitea admin auth add-oauth \
-       --name "Keycloak SSO" \
+       --name keycloak \
        --provider openidConnect \
        --key gitea \
        --secret (from .env) \
-       --auto-discover-url http://sso.dev.local/realms/devteam/.well-known/openid-configuration
+       --auto-discover-url http://sso.dev.local/realms/devteam/.well-known/openid-configuration \
+       --skip-local-2fa=true
    ※ API 대신 CLI 사용 — 버전 간 API 호환성 문제 회피
-4. 검증: 로그인 페이지에 "Keycloak SSO" 버튼 확인
+   ※ --name은 "keycloak" 사용 (Keycloak redirect_uri의 auth source 이름과 일치 필요)
+4. docker-compose.yml에서 OAuth2 자동 등록 환경변수 설정:
+   - GITEA__service__ALLOW_ONLY_EXTERNAL_REGISTRATION=true (일반 가입 차단, OAuth만 허용)
+   - GITEA__oauth2_client__ENABLE_AUTO_REGISTRATION=true (SSO 로그인 시 자동 계정 생성)
+   - GITEA__oauth2_client__ACCOUNT_LINKING=auto (이메일 기준 기존 계정 자동 연결)
+   - GITEA__oauth2_client__USERNAME=preferred_username
+5. 검증: 로그인 페이지에 "keycloak" 버튼 확인
 ```
 
 #### Nextcloud (occ 명령어 자동화)
@@ -403,7 +422,10 @@ server {
 4. OIDC 앱 설치
    - occ app:install user_oidc   (※ 에어갭 환경에서는 앱 번들을 사전 마운트)
    - occ app:enable user_oidc
-5. OIDC 프로바이더 등록
+5. HTTP 환경 허용 설정
+   - occ config:app:set user_oidc allow_insecure_http --value=1
+   - occ config:system:set allow_local_remote_servers --value=true --type=boolean
+6. OIDC 프로바이더 등록
    - occ user_oidc:provider keycloak \
        --clientid=nextcloud \
        --clientsecret=(...) \
@@ -411,14 +433,14 @@ server {
        --scope="openid email profile" \
        --unique-uid=0 \
        --mapping-uid=preferred_username
-6. 로컬 로그인 비활성화 (선택)
+7. 로컬 로그인 비활성화 (SSO 전용)
    - occ config:app:set user_oidc allow_multiple_user_backends --value=0
-7. 검증: 로그인 페이지에 SSO 버튼 확인
+8. 검증: 로그인 페이지에 SSO 버튼 확인
 ```
 
-#### BookStack (환경변수 — 자동 설정)
+#### BookStack (환경변수 + 초기화 스크립트)
 ```
-- docker-compose.yml 환경변수로 OIDC 완전 설정:
+- docker-compose.yml 환경변수로 OIDC 설정:
   APP_URL=http://docs.dev.local
   AUTH_METHOD=oidc
   OIDC_NAME="SSO 로그인"
@@ -429,10 +451,22 @@ server {
   OIDC_ISSUER_DISCOVER=true
   DB_HOST=mariadb
   DB_DATABASE=bookstack
-  DB_USER=bookstack
-  DB_PASS=(from .env)
-- 초기화 스크립트에서는 응답 확인만 수행
-- 첫 로그인 시 자동 계정 생성
+  DB_USERNAME=bookstack
+  DB_PASSWORD=(from .env)
+
+- ⚠ LinuxServer.io 이미지 문제: 최초 기동 시 /config/www/.env를 기본값으로
+  생성하고, 이후 컨테이너 환경변수를 반영하지 않음.
+  → init-services.ps1에서 printenv로 환경변수를 추출하여 .env 파일 직접 재생성
+  → sed로 값에 따옴표 추가 (OIDC_NAME에 공백 포함 → dotenv 파싱 에러 방지)
+
+- ⚠ BookStack OIDC HTTPS 강제: OidcProviderSettings.php에서 issuer URL과
+  endpoint URL(tokenEndpoint, authorizationEndpoint, userinfoEndpoint)에
+  https:// 를 하드코딩으로 요구함.
+  → scripts/patch-bookstack-oidc.php로 http:// 허용 패치 적용 (개발환경)
+  → 컨테이너 재시작마다 패치 재적용 필요 (init-services.ps1에서 자동 처리)
+
+- 관리자 계정: bookstack:create-admin artisan 명령으로 생성
+- 첫 SSO 로그인 시 일반 사용자 자동 생성
 ```
 
 ### stop.ps1
@@ -529,16 +563,18 @@ start.ps1이 서버 LAN IP를 감지한 후 아래 내용의 스크립트를 자
 |---|------|--------|----------|
 | 1 | .env 환경변수 정의 | - | .env, .env.example |
 | 2 | docker-compose.yml 작성 | .env | docker-compose.yml |
-| 3 | Keycloak realm JSON (SSO 클라이언트 사전등록) | - | keycloak/realm-devteam.json |
-| 4 | Nginx 리버스 프록시 설정 | - | nginx/default.conf |
-| 5 | 포탈 페이지 | - | portal/index.html, portal/silent-check-sso.html |
+| 3 | Keycloak realm JSON 템플릿 (SSO 클라이언트 사전등록) | - | keycloak/realm-devteam.template.json |
+| 4 | Nginx 리버스 프록시 템플릿 | - | nginx/default.template.conf |
+| 5 | 포탈 페이지 템플릿 | - | portal/index.template.html, portal/silent-check-sso.html |
 | 6 | PostgreSQL 다중 DB 초기화 스크립트 | - | scripts/init-db.sh |
-| 7 | 서비스 초기설정 스크립트 | 2, 3 | scripts/init-services.ps1 |
-| 8 | 시작 스크립트 | 2, 4, 7 | start.ps1 |
-| 9 | 중지 스크립트 | 2 | stop.ps1 |
-| 10 | 백업 스크립트 | 2 | backup.ps1 |
-| 11 | 복원 스크립트 | 2, 10 | restore.ps1 |
-| 12 | README 문서 | 전체 | README.md |
+| 7 | BookStack OIDC HTTP 허용 패치 | - | scripts/patch-bookstack-oidc.php |
+| 8 | 서비스 초기설정 스크립트 | 2, 3 | scripts/init-services.ps1 |
+| 8 | 서비스 초기설정 스크립트 | 2, 3 | scripts/init-services.ps1 |
+| 9 | 시작 스크립트 (템플릿 확장 포함) | 2, 4, 8 | start.ps1 |
+| 10 | 중지 스크립트 | 2 | stop.ps1 |
+| 11 | 백업 스크립트 | 2 | backup.ps1 |
+| 12 | 복원 스크립트 | 2, 11 | restore.ps1 |
+| 13 | README 문서 | 전체 | README.md |
 
 > setup-client.ps1은 start.ps1이 동적 생성하므로 별도 구현 불필요
 
@@ -551,9 +587,15 @@ start.ps1이 서버 LAN IP를 감지한 후 아래 내용의 스크립트를 자
 - **heredoc in PowerShell**: `docker exec bash -c "cat << EOF"` 사용 시 EOF 마커가 파일에 남음 → `docker cp` 방식 사용
 - **Nextcloud OIDC**: `user_oidc` 앱 설치 후 `occ` 명령어로 설정 (초기 마법사 완료 필요)
 - **Nextcloud occ**: 반드시 `docker exec -u www-data` 로 실행해야 권한 오류 없음
-- **BookStack OIDC**: 환경변수만으로 설정 가능 (가장 간편)
-- **BookStack 포트**: linuxserver.io 최근 이미지는 내부 포트가 **6875** (80 아님)
-- **Gitea OIDC**: 관리 API 또는 최초 관리자 계정으로 OAuth2 소스 등록
+- **BookStack OIDC**: 환경변수만으로 OIDC 설정 가능하지만, linuxserver.io 이미지의 `.env` 덮어쓰기 문제 있음 (아래 참조)
+- **BookStack .env 동기화 문제**: linuxserver.io 이미지는 최초 기동 시 `/config/www/.env`를 기본값으로 생성하고 이후 컨테이너 환경변수를 반영하지 않음. `printenv | grep | sed`로 `.env` 직접 재생성 필요
+- **BookStack .env 값 따옴표**: `OIDC_NAME=SSO 로그인` 등 공백 포함 값은 dotenv 파싱 에러 유발. `sed "s/=\(.*\)/=\"\1\"/"` 로 모든 값에 따옴표 추가
+- **BookStack OIDC HTTPS 강제**: OidcProviderSettings.php에서 issuer/endpoint URL에 `https://` 하드코딩. 개발환경에서는 `patch-bookstack-oidc.php`로 HTTP 허용 패치 적용 (컨테이너 재시작마다 재적용 필요)
+- **BookStack 포트**: linuxserver.io bookstack:24.12.1 이미지의 내부 포트는 **80**
+- **Gitea OIDC**: API 대신 `gitea admin auth add-oauth` CLI 사용 (API 호환성 문제 회피). `--name keycloak` (redirect_uri에 포함되는 auth source 이름)
+- **Gitea OAuth2 자동 등록**: `GITEA__oauth2_client__ENABLE_AUTO_REGISTRATION=true` + `ACCOUNT_LINKING=auto` 필수. 없으면 SSO 로그인 후 `/user/link_account` 페이지로 리다이렉트
+- **Gitea 예약 사용자명**: `admin`은 Gitea 예약어이므로 관리자 계정은 `devadmin` 사용
+- **Gitea 외부 전용 가입**: `ALLOW_ONLY_EXTERNAL_REGISTRATION=true`로 일반 가입 차단, OAuth만 허용
 - **Docker 내부 DNS**: 컨테이너→컨테이너 OIDC 요청 시 `*.dev.local` 해석 필요 → Nginx network alias 필수
 - **Keycloak 포트**: 24.0 기본 포트는 **8080** (80 아님)
 - **.local 도메인**: mDNS 예약 도메인(RFC 6762). Windows 전용 환경에서는 문제 없으나, macOS/Linux 클라이언트가 있으면 `.dev.local` 대신 `.dev.internal` 등 고려
@@ -564,6 +606,11 @@ start.ps1이 서버 LAN IP를 감지한 후 아래 내용의 스크립트를 자
 - **Nginx 업로드 제한**: `client_max_body_size` 기본 1MB → 파일저장소용 상향 필수 (10G+ 권장)
 - **.env 보안**: 비밀번호 포함 파일이므로 .gitignore에 등록 필수
 - **Keycloak JS adapter**: `/js/keycloak.js`로 Keycloak 서버에서 직접 제공 → CDN 불필요, public client 사용
+- **Keycloak 헬스체크**: HTTP endpoint(`/health`) 대신 TCP 포트 8080 체크 사용 (start-dev 모드에서 health endpoint 활성화 안 될 수 있음)
+- **Nextcloud NC31 필수**: `user_oidc` 앱 8.7.0+은 Nextcloud 31 이상 필요 (NC29에서 설치 불가)
+- **Nextcloud OIDC HTTPS 강제**: `allow_insecure_http` 설정 + `allow_local_remote_servers=true` 필수 (HTTP 환경)
+- **템플릿 시스템**: `.env`의 시크릿 값을 설정 파일에 안전하게 주입하기 위해 `__PLACEHOLDER__` → 실값 치환 방식 사용. 생성된 파일은 `.gitignore`에 등록
+- **PowerShell 리다이렉트 연산자**: `docker exec ... bash -c "printf ... > file"` 에서 PowerShell이 `>` 를 가로챔. 파이프라인(`printenv | grep | sed > file`) 또는 `docker cp` 방식 사용
 
 ---
 
@@ -575,8 +622,8 @@ docker pull postgres:16-alpine
 docker pull mariadb:11
 docker pull quay.io/keycloak/keycloak:24.0
 docker pull gitea/gitea:1.22
-docker pull nextcloud:29-apache
-docker pull lscr.io/linuxserver/bookstack:24.12
+docker pull nextcloud:31-apache
+docker pull lscr.io/linuxserver/bookstack:24.12.1
 docker pull nginx:1.27-alpine
 
 # tar 파일로 저장
@@ -585,8 +632,8 @@ docker save -o devenv-images.tar `
   mariadb:11 `
   quay.io/keycloak/keycloak:24.0 `
   gitea/gitea:1.22 `
-  nextcloud:29-apache `
-  lscr.io/linuxserver/bookstack:24.12 `
+  nextcloud:31-apache `
+  lscr.io/linuxserver/bookstack:24.12.1 `
   nginx:1.27-alpine
 
 # 사내 서버에서 로드
